@@ -9,6 +9,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>润宝快充 · 家充控制台</title>
+<script>(function(){try{var m=localStorage.getItem('runbao_theme')||'auto';var d=(m==='dark')||(m==='auto'&&window.matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.setAttribute('data-theme',d?'dark':'light');}catch(e){}})();</script>
 <style>
   :root{
     --bg:#06100c;
@@ -72,8 +73,8 @@
   .login-chip.on .dot{background:var(--green);box-shadow:0 0 10px var(--green)}
 
   /* ---------- 栅格与卡片 ---------- */
-  .grid{display:grid;grid-template-columns:1.03fr .97fr;grid-template-areas:"login pile" "sched logs" "data data";gap:18px;align-items:start}
-  .area-login{grid-area:login}.area-pile{grid-area:pile}.area-sched{grid-area:sched}.area-logs{grid-area:logs}.area-data{grid-area:data}
+  .grid{display:grid;grid-template-columns:1.03fr .97fr;grid-template-areas:"login pile" "sched logs" "data data" "white white" "diag diag";gap:18px;align-items:start}
+  .area-login{grid-area:login}.area-pile{grid-area:pile}.area-sched{grid-area:sched}.area-logs{grid-area:logs}.area-data{grid-area:data}.area-white{grid-area:white}.area-diag{grid-area:diag}
   .card{
     background:linear-gradient(180deg,rgba(255,255,255,.055),rgba(255,255,255,.022));
     border:1px solid var(--line);border-radius:var(--radius);
@@ -300,7 +301,7 @@
     padding:5px 7px;font:600 13px/1.2 inherit;outline:0;color-scheme:dark;
   }
   .stat-month select option{background:#0c1713;color:#eef7f2}
-  .stat-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:14px}
+  .stat-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-top:14px}
   .stat-tile{padding:12px 14px;border-radius:14px;background:rgba(0,0,0,.2);border:1px solid rgba(255,255,255,.06);min-width:0}
   .stat-tile small{display:block;font-size:11px;color:var(--dim);margin-bottom:5px;letter-spacing:.4px}
   .stat-tile b{display:block;font:700 18px/1.3 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#e4fff0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -343,6 +344,12 @@
   .spin{width:15px;height:15px;border-radius:50%;border:2px solid rgba(255,255,255,.28);border-top-color:currentColor;animation:rot .7s linear infinite;flex:none}
   @keyframes rot{to{transform:rotate(360deg)}}
 
+  @media (max-width:720px){
+    .stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .diag-grid{grid-template-columns:1fr}
+    .white-form{grid-template-columns:1fr}
+    .telemetry-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  }
   @media (max-width:520px){
     html,body{overflow-x:hidden}
     body{min-height:100dvh}
@@ -439,11 +446,180 @@
   .exit-card h3{margin:0 0 8px;font-size:17px}
   .exit-card p{margin:0;font-size:12.5px;color:var(--muted);line-height:1.7}
 
+  /* ---------- v1.2 新增：主题 / 白名单 / 实时遥测 / 诊断 ---------- */
+  .top-actions{display:flex;align-items:center;gap:8px;flex:none}
+  .theme-btn{
+    display:inline-flex;align-items:center;gap:5px;padding:8px 11px;border-radius:999px;
+    border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--muted);
+    font:500 12px/1 inherit;cursor:pointer;backdrop-filter:blur(8px);white-space:nowrap;
+  }
+  .theme-btn:hover{color:var(--txt);border-color:var(--line-strong)}
+  .conn-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+  .conn-chip{font-size:11px;padding:3px 8px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--muted)}
+  .conn-chip.ok{color:#a9e6ff;border-color:rgba(107,214,255,.3);background:rgba(107,214,255,.08)}
+  .conn-chip.warn{color:#ffd08a;border-color:rgba(255,200,87,.3);background:rgba(255,200,87,.07)}
+  .alarm-badge{
+    margin-top:12px;padding:10px 12px;border-radius:12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+    font-size:12px;line-height:1.5;color:#ffc4c4;background:rgba(255,107,107,.07);border:1px solid rgba(255,107,107,.28);
+  }
+  .alarm-badge button{margin-left:auto}
+  .telemetry-panel{margin-top:16px;padding:13px 14px;border-radius:15px;border:1px solid var(--line);background:rgba(0,0,0,.18)}
+  .telemetry-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted);margin-bottom:10px}
+  .telemetry-head span:last-child{font-size:11px;color:var(--dim)}
+  .telemetry-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+  .telemetry-tile{padding:9px 10px;border-radius:12px;background:rgba(0,0,0,.2);border:1px solid rgba(255,255,255,.05);min-width:0}
+  .telemetry-tile small{display:block;font-size:10px;color:var(--dim);letter-spacing:.4px;margin-bottom:4px}
+  .telemetry-tile b{display:block;font:700 14px/1.25 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#d9f8e7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .telemetry-foot{margin-top:8px;font-size:11.5px;color:var(--dim);line-height:1.5;word-break:break-all}
+  .diag-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:4px}
+  .diag-box{padding:14px;border-radius:15px;border:1px solid var(--line);background:rgba(0,0,0,.18);min-width:0}
+  .diag-box h3{margin:0 0 4px;font-size:13.5px;font-weight:600;display:flex;align-items:center;gap:7px}
+  .diag-box .diag-sub{font-size:11.5px;color:var(--dim);line-height:1.5}
+  .diag-list{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+  .diag-item{padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.03);font-size:12.5px;line-height:1.55}
+  .diag-item b{color:var(--txt);font-weight:600}
+  .diag-item span{display:block;color:var(--muted);font-size:11.5px;margin-top:3px;word-break:break-all}
+  .diag-note{font-size:11.5px;color:var(--dim);line-height:1.55;margin-top:10px}
+  .fw-row{display:flex;justify-content:space-between;gap:10px;font-size:12.5px;color:var(--muted);padding:7px 0;border-bottom:1px dashed var(--line)}
+  .fw-row:last-child{border-bottom:0}
+  .fw-row b{color:var(--txt);font-weight:600;text-align:right;word-break:break-all}
+  .warn-box{margin-top:10px;padding:10px 12px;border-radius:12px;font-size:12px;line-height:1.55;color:#ffd08a;background:rgba(255,200,87,.08);border:1px solid rgba(255,200,87,.28)}
+  .ok-box{margin-top:10px;padding:10px 12px;border-radius:12px;font-size:12px;line-height:1.55;color:#b9ffd5;background:rgba(62,224,135,.08);border:1px solid rgba(62,224,135,.26)}
+  .alarm-list{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+  .alarm-item{padding:10px 12px;border-radius:12px;border:1px solid rgba(255,107,107,.25);background:rgba(255,107,107,.06)}
+  .alarm-item .al-top{display:flex;justify-content:space-between;gap:8px;font-size:12.5px;font-weight:600;color:#ffc4c4}
+  .alarm-item .al-meta{font-size:11.5px;color:var(--muted);margin-top:5px;line-height:1.5;word-break:break-all}
+  .white-form{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:4px}
+  .white-form .field{height:44px;padding:0 12px}
+  .white-form .field input{font-size:14px;letter-spacing:.2px}
+  .white-form select{width:100%;height:44px;border-radius:13px;border:1px solid var(--line);background:rgba(0,0,0,.24);color:var(--txt);padding:0 10px;font-family:inherit;font-size:14px;outline:0}
+  .white-actions{display:flex;gap:10px;margin-top:12px}
+  .white-actions .btn{height:44px;border-radius:12px;font-size:13.5px;flex:1}
+  .white-list{display:flex;flex-direction:column;gap:9px;margin-top:14px;max-height:360px;overflow-y:auto;padding-right:2px}
+  .white-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 12px;border-radius:13px;background:rgba(0,0,0,.2);border:1px solid rgba(255,255,255,.06)}
+  .white-info{min-width:0}
+  .white-info b{display:flex;align-items:center;gap:6px;font-size:13.5px;color:var(--txt)}
+  .white-info span{display:block;font-size:11.5px;color:var(--muted);margin-top:4px;word-break:break-all}
+  .white-tag{font-size:10px;padding:2px 6px;border-radius:6px;border:1px solid rgba(62,224,135,.32);color:#b9ffd5;background:rgba(62,224,135,.08);font-weight:500}
+  .white-ops{display:flex;gap:6px;flex:none}
+  .white-ops .chip{min-height:30px;padding:5px 8px;font-size:11px}
+  .white-ops .chip.del{color:#ffb3b3;border-color:rgba(255,107,107,.25)}
+  .fee-note{font-size:11.5px;color:var(--dim);line-height:1.55;margin-top:10px}
+  .rec-fee{color:#b9ffd5!important}
+  .modal-overlay{position:fixed;inset:0;z-index:110;display:none;place-items:center;background:rgba(4,10,8,.72);backdrop-filter:blur(8px);padding:20px}
+  .modal-overlay.show{display:grid}
+  .modal-card{width:100%;max-width:380px;padding:22px;border-radius:20px;border:1px solid var(--line);background:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,.03));box-shadow:0 24px 60px rgba(0,0,0,.45)}
+  .modal-card h3{margin:0 0 6px;font-size:16px}
+  .modal-card p{margin:0 0 12px;font-size:12px;color:var(--muted);line-height:1.5}
+  .modal-card .field{height:46px}
+  .modal-actions{display:flex;gap:10px;margin-top:14px}
+  .modal-actions .btn{flex:1;height:44px;border-radius:12px;font-size:13.5px}
+  .resort-link{background:none;border:0;color:var(--cyan);font:inherit;font-size:11.5px;cursor:pointer;padding:0;text-decoration:underline}
+
+  /* ---------- 浅色主题（跟随系统或手动选择） ---------- */
+  [data-theme="light"]{
+    color-scheme:light;
+    --bg:#f2f7f4;
+    --card:rgba(255,255,255,.9);
+    --card-2:rgba(255,255,255,.7);
+    --line:rgba(18,62,42,.13);
+    --line-strong:rgba(18,62,42,.24);
+    --txt:#10261d;
+    --muted:#5b7367;
+    --dim:#7d9286;
+    --green:#129a59;
+    --green-2:#4bb35f;
+    --cyan:#0a86bd;
+    --amber:#b97700;
+    --red:#d14343;
+  }
+  [data-theme="light"] body{
+    background:
+      radial-gradient(900px 520px at 88% -8%, rgba(62,224,135,.16), transparent 62%),
+      radial-gradient(760px 520px at -8% 34%, rgba(107,214,255,.12), transparent 60%),
+      radial-gradient(600px 420px at 50% 110%, rgba(180,248,106,.10), transparent 65%),
+      var(--bg);
+  }
+  [data-theme="light"] body::before{
+    background-image:linear-gradient(rgba(20,70,45,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(20,70,45,.035) 1px,transparent 1px);
+  }
+  [data-theme="light"] .card{
+    background:linear-gradient(180deg,rgba(255,255,255,.97),rgba(255,255,255,.84));
+    box-shadow:0 18px 44px rgba(22,64,45,.10), inset 0 1px 0 #fff;
+  }
+  [data-theme="light"] .login-chip,[data-theme="light"] .theme-btn,[data-theme="light"] .chip,[data-theme="light"] .foot-btn{background:rgba(18,62,42,.035);color:var(--muted)}
+  [data-theme="light"] .login-chip.on{color:#0b6e3e;border-color:rgba(18,154,89,.35);background:rgba(18,154,89,.09)}
+  [data-theme="light"] .login-chip.on .dot{background:var(--green);box-shadow:0 0 8px rgba(18,154,89,.6)}
+  [data-theme="light"] .field,[data-theme="light"] .meta,[data-theme="light"] .mini-field,[data-theme="light"] .time-display,[data-theme="light"] .log-panel,[data-theme="light"] .stat-tile,[data-theme="light"] .chart-wrap,[data-theme="light"] .rec-item,[data-theme="light"] .pile-select,[data-theme="light"] .telemetry-panel,[data-theme="light"] .telemetry-tile,[data-theme="light"] .diag-box,[data-theme="light"] .white-item,[data-theme="light"] .diag-item,[data-theme="light"] .data-tabs,[data-theme="light"] .sched-status,[data-theme="light"] .white-form select{background:rgba(18,62,42,.035);border-color:var(--line)}
+  [data-theme="light"] .field:focus-within{background:rgba(18,154,89,.05);border-color:rgba(18,154,89,.5);box-shadow:0 0 0 3px rgba(18,154,89,.10)}
+  [data-theme="light"] .field input,[data-theme="light"] .mini-field input,[data-theme="light"] .time-pick select,[data-theme="light"] .stat-month select,[data-theme="light"] .white-form select{color:var(--txt)}
+  [data-theme="light"] .field input::placeholder{color:var(--dim)}
+  [data-theme="light"] .pile-select option,[data-theme="light"] .time-pick select option,[data-theme="light"] .stat-month select option,[data-theme="light"] .white-form select option{background:#fff;color:#10261d}
+  [data-theme="light"] .time-pick select{color-scheme:light;background:rgba(18,154,89,.07);border-color:rgba(18,154,89,.25)}
+  [data-theme="light"] .stat-month select{background:#fff;color-scheme:light}
+  [data-theme="light"] .meta b,[data-theme="light"] .rec-no,[data-theme="light"] .rec-grid b,[data-theme="light"] .stat-tile b,[data-theme="light"] .log-item,[data-theme="light"] .logged-left b,[data-theme="light"] .telemetry-tile b,[data-theme="light"] .fw-row b,[data-theme="light"] .diag-item b,[data-theme="light"] .white-info b{color:#173a2c}
+  [data-theme="light"] .log-item.error{color:#b52d2d}
+  [data-theme="light"] .log-item.warn{color:#8a5a00}
+  [data-theme="light"] .log-panel::-webkit-scrollbar-thumb,[data-theme="light"] .records-list::-webkit-scrollbar-thumb{background:rgba(18,62,42,.18)}
+  [data-theme="light"] .btn-ghost{color:#0d6c40;background:rgba(18,154,89,.08);border-color:rgba(18,154,89,.28)}
+  [data-theme="light"] .btn-ghost:hover:not(:disabled){background:rgba(18,154,89,.14)}
+  [data-theme="light"] .btn-primary,[data-theme="light"] .btn-start{color:#fff}
+  [data-theme="light"] .btn-stop{color:#b52d2d;background:rgba(209,67,67,.06);border-color:rgba(209,67,67,.22)}
+  [data-theme="light"] .chip.test{color:#0d6c40;border-color:rgba(18,154,89,.3);background:rgba(18,154,89,.07)}
+  [data-theme="light"] .tab-btn.active{color:#0b6e3e;background:rgba(18,154,89,.13)}
+  [data-theme="light"] .state-pill{background:rgba(18,62,42,.04);color:var(--muted)}
+  [data-theme="light"] .state-pill.s2{color:#0b6e3e;border-color:rgba(18,154,89,.32);background:rgba(18,154,89,.10)}
+  [data-theme="light"] .state-pill.s57{color:#0a6e9c;border-color:rgba(10,134,189,.3);background:rgba(10,134,189,.08)}
+  [data-theme="light"] .state-pill.s3,[data-theme="light"] .state-pill.s4{color:#b52d2d;border-color:rgba(209,67,67,.3);background:rgba(209,67,67,.07)}
+  [data-theme="light"] .conn-chip{background:rgba(18,62,42,.04);color:var(--muted)}
+  [data-theme="light"] .conn-chip.ok{color:#0a6e9c;border-color:rgba(10,134,189,.28);background:rgba(10,134,189,.07)}
+  [data-theme="light"] .conn-chip.warn{color:#8a5a00;border-color:rgba(185,119,0,.28);background:rgba(185,119,0,.06)}
+  [data-theme="light"] .alarm-badge{color:#b52d2d;background:rgba(209,67,67,.06);border-color:rgba(209,67,67,.24)}
+  [data-theme="light"] .alarm-item{background:rgba(209,67,67,.05);border-color:rgba(209,67,67,.22)}
+  [data-theme="light"] .alarm-item .al-top{color:#b52d2d}
+  [data-theme="light"] .warn-box{color:#8a5a00;background:rgba(185,119,0,.07);border-color:rgba(185,119,0,.26)}
+  [data-theme="light"] .ok-box{color:#0b6e3e;background:rgba(18,154,89,.07);border-color:rgba(18,154,89,.25)}
+  [data-theme="light"] .white-tag{color:#0b6e3e;border-color:rgba(18,154,89,.28);background:rgba(18,154,89,.07)}
+  [data-theme="light"] .white-ops .chip.del{color:#b52d2d;border-color:rgba(209,67,67,.22)}
+  [data-theme="light"] .rec-state.ok{color:#0b6e3e;border-color:rgba(18,154,89,.3);background:rgba(18,154,89,.07)}
+  [data-theme="light"] .rec-state.run{color:#0a6e9c;border-color:rgba(10,134,189,.28);background:rgba(10,134,189,.07)}
+  [data-theme="light"] .rec-fee{color:#0b6e3e!important}
+  [data-theme="light"] .bar-fill.zero{background:rgba(18,62,42,.10)}
+  [data-theme="light"] .bar-val{color:#0b6e3e;background:#fff;border-color:rgba(18,154,89,.3)}
+  [data-theme="light"] .toast{background:rgba(255,255,255,.96);color:#10261d;box-shadow:0 14px 36px rgba(22,64,45,.18)}
+  [data-theme="light"] .toast.success{color:#0b6e3e}
+  [data-theme="light"] .toast.error{color:#b52d2d}
+  [data-theme="light"] .modal-card,[data-theme="light"] .exit-card{background:#fff;box-shadow:0 24px 60px rgba(22,64,45,.22)}
+  [data-theme="light"] .exit-overlay,[data-theme="light"] .modal-overlay{background:rgba(235,243,238,.88)}
+  [data-theme="light"] .switch i{background:rgba(18,62,42,.16);border-color:var(--line)}
+  [data-theme="light"] .switch i::after{background:#fff}
+  [data-theme="light"] .brand p,[data-theme="light"] .card-sub{color:var(--muted)}
+  [data-theme="light"] .ring{background:radial-gradient(circle at 50% 45%, rgba(255,255,255,.9), rgba(225,238,230,.7) 70%);border-color:var(--line)}
+  [data-theme="light"] .ring.s57{border-color:rgba(10,134,189,.35);box-shadow:0 0 0 6px rgba(10,134,189,.06)}
+
+  @media (max-width:520px){
+    .top-actions{gap:6px}
+    .brand{gap:8px}
+    .brand h1{font-size:17px}
+    .brand-long{display:none}
+    .brand p{font-size:10.5px;letter-spacing:.1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:170px}
+    .logo{width:38px;height:38px}
+    .theme-btn{padding:7px 9px;font-size:11px;max-width:none}
+    .theme-ico{display:none}
+    .login-chip{padding:7px 9px;font-size:11px;gap:5px}
+    .telemetry-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .diag-grid{grid-template-columns:1fr}
+    .white-form{grid-template-columns:1fr}
+    .white-item{align-items:flex-start;flex-direction:column}
+    .white-ops{width:100%}
+    .white-ops .chip{flex:1;min-height:36px;font-size:12px}
+    .modal-card{padding:18px}
+  }
   @media (max-width:860px){
     .wrap{padding:18px 14px 44px}
     .topbar{margin-bottom:18px}
     .brand p{display:none}
-    .grid{grid-template-columns:1fr;grid-template-areas:"login" "pile" "sched" "logs" "data";gap:14px}
+    .grid{grid-template-columns:1fr;grid-template-areas:"login" "pile" "sched" "logs" "data" "white" "diag";gap:14px}
     .stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
     .bars{gap:3px;height:150px}
     .card{padding:18px;border-radius:20px}
@@ -467,11 +643,14 @@
         <svg viewBox="0 0 24 24"><path d="M13.4 2 4.6 13.1c-.4.5 0 1.2.6 1.2h5.1l-1.6 7.2c-.1.7.8 1.1 1.2.5l8.9-11.1c.4-.5 0-1.2-.6-1.2h-5.1l1.5-7.2c.2-.7-.7-1.1-1.2-.5Z"/></svg>
       </div>
       <div>
-        <h1>润宝快充 · 家充控制台</h1>
+        <h1>润宝快充<span class="brand-long"> · 家充控制台</span></h1>
         <p id="brandSub">R-CLOUD HOME CHARGER · 本地网页控制台</p>
       </div>
     </div>
-    <div class="login-chip" id="loginChip"><span class="dot"></span><span id="loginChipText">未登录</span></div>
+    <div class="top-actions">
+      <button class="theme-btn" id="themeBtn" type="button" title="切换主题">跟随系统</button>
+      <div class="login-chip" id="loginChip"><span class="dot"></span><span id="loginChipText">未登录</span></div>
+    </div>
   </header>
 
   <main class="grid">
@@ -515,9 +694,12 @@
     <section class="card area-pile" id="pileCard">
       <div class="card-head">
         <div class="card-title"><span class="idx">02</span><h2>我的家充桩</h2></div>
-        <button class="btn-text" id="refreshStatusBtn" type="button" style="display:inline-flex;align-items:center;gap:5px">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 5V2L7 6l5 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7Z"/></svg>刷新状态
-        </button>
+        <div style="display:flex;align-items:center;gap:2px">
+          <button class="btn-text" id="renameBtn" type="button" style="display:none">改桩名</button>
+          <button class="btn-text" id="refreshStatusBtn" type="button" style="display:none;align-items:center;gap:5px">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 5V2L7 6l5 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7Z"/></svg>刷新状态
+          </button>
+        </div>
       </div>
 
       <div id="pilePlaceholder" class="placeholder">
@@ -535,6 +717,7 @@
             <div class="pile-kicker">家庭充电桩</div>
             <h3 class="pile-name" id="pileName">—</h3>
             <span class="state-pill" id="statePill"><span class="dot"></span><span id="stateText">点击“刷新状态”读取</span></span>
+            <div class="conn-row" id="connRow"></div>
           </div>
         </div>
 
@@ -543,13 +726,26 @@
           <div class="meta"><small>枪编码 GUN CODE</small><b id="gunCodeText">—</b></div>
         </div>
 
+        <div id="alarmBadge" class="alarm-badge" style="display:none"></div>
+
+        <div class="telemetry-panel" id="telemetryPanel">
+          <div class="telemetry-head"><span>实时充电数据</span><span id="telemetryHint">充电中每 5 秒刷新</span></div>
+          <div class="telemetry-grid">
+            <div class="telemetry-tile"><small>当前功率</small><b id="telPower">—</b></div>
+            <div class="telemetry-tile"><small>已充电量（度）</small><b id="telEnergy">—</b></div>
+            <div class="telemetry-tile"><small>已充时长</small><b id="telDuration">—</b></div>
+            <div class="telemetry-tile"><small>充电方式</small><b id="telType">—</b></div>
+          </div>
+          <div class="telemetry-foot" id="telFoot">当前没有充电中的订单。</div>
+        </div>
+
         <div class="control-wrap">
           <button class="btn btn-start" id="startBtn" type="button">
             <svg viewBox="0 0 24 24"><path d="M12 2a1 1 0 0 1 1 1v9.6l2.3-2.3a1 1 0 0 1 1.4 1.4l-4 4a1 1 0 0 1-1.4 0l-4-4a1 1 0 1 1 1.4-1.4l2.3 2.3V3a1 1 0 0 1 1-1Zm-7 16a1 1 0 0 1 1 1 1 1 0 0 0 1 1h10a1 1 0 0 0 1-1 1 1 0 1 1 2 0 3 3 0 0 1-3 3H7a3 3 0 0 1-3-3 1 1 0 0 1 1-1Z"/></svg>
             <span id="startBtnText">立即启动充电</span>
           </button>
           <div class="control-row">
-            <span class="control-tip" id="controlTip">建议把极氪预约设在同一时间；本页点启动后若未充上，可隔一会儿再点一次。</span>
+            <span class="control-tip" id="controlTip">启动前会自动校验插枪状态；未插枪不会生成订单。到点若正逢官方预约生效，会自动跳过。</span>
             <button class="btn btn-stop" id="stopBtn" type="button">结束充电</button>
           </div>
         </div>
@@ -567,7 +763,7 @@
         <div class="time-pick">
           <select id="hourSelect" aria-label="定时小时"></select>
           <span class="colon">:</span>
-          <select id="minuteSelect" aria-label="定时分钟"></select>
+          <select id="minuteSelect" aria-label="定分钟"></select>
         </div>
         <div class="presets">
           <button class="chip" type="button" data-time="22:00">22:00</button>
@@ -641,8 +837,10 @@
             <div class="stat-tile"><small>充电次数</small><b id="statTimes">—</b></div>
             <div class="stat-tile"><small>充电时长</small><b id="statLen">—</b></div>
             <div class="stat-tile"><small>充电电量（度）</small><b id="statKwh">—</b></div>
+            <div class="stat-tile"><small>预估电费（元）</small><b id="statFee">—</b></div>
             <div class="stat-tile"><small>统计区间</small><b id="statRange" style="font-size:12.5px">—</b></div>
           </div>
+          <div class="fee-note" id="statFeeNote">预估电费按江西居民合表独立充电桩峰谷电价估算：高峰 08:00–22:00 0.65 元/度，低谷 22:00–次日 08:00 0.50 元/度，以电网实际账单为准。</div>
           <div class="chart-wrap">
             <div class="chart-head"><span>每日充电电量（度）</span><span id="statLastTime">最后更新：—</span></div>
             <div class="bars" id="statBars"><div class="data-empty">暂无数据</div></div>
@@ -653,12 +851,65 @@
             <span class="records-summary" id="recordsSummary">共 — 条充电记录</span>
             <button class="chip" id="recordsRefreshBtn" type="button">刷新记录</button>
           </div>
+          <div class="fee-note">电量按官方订单的 Wh ÷ 1000 显示为度；预估电费优先使用订单分时电量，缺失时按充电起止时段折算，仅供参考，以电网账单为准。</div>
           <div id="recordsList" class="records-list"><div class="data-empty">加载中…</div></div>
           <div class="records-pager">
             <button class="chip" id="recordsPrevBtn" type="button">上一页</button>
             <span id="recordsPageText">1 / 1</span>
             <button class="chip" id="recordsNextBtn" type="button">下一页</button>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== 06 家充桩授权白名单 ===== -->
+    <section class="card area-white" id="whiteCard">
+      <div class="card-head">
+        <div class="card-title"><span class="idx">06</span><h2>家充桩授权白名单</h2></div>
+        <button class="btn-text" id="whiteRefreshBtn" type="button">刷新白名单</button>
+      </div>
+      <p class="card-sub" style="margin:-8px 0 14px;line-height:1.55">与官方 APP 的“授权白名单”同源：名单内的人可被授权使用你的家充桩。本人项不可编辑或删除。</p>
+      <div id="whiteGate" class="data-tip">登录并选择家充桩后，可在这里管理授权白名单。</div>
+      <div id="whiteBody" style="display:none">
+        <div class="white-form">
+          <div class="field"><input id="whiteNameInput" maxlength="20" placeholder="授权人姓名" autocomplete="off"></div>
+          <div class="field"><input id="whitePhoneInput" type="tel" inputmode="numeric" maxlength="11" placeholder="11 位手机号" autocomplete="off"></div>
+          <div class="field" style="padding:0"><select id="whiteRelationSelect" style="border:0;height:42px;background:transparent">
+            <option value="family">家庭</option><option value="kinsfolk">亲属</option><option value="friend">朋友</option><option value="other">其他</option>
+          </select></div>
+        </div>
+        <div class="white-actions">
+          <button class="btn btn-primary" id="whiteSaveBtn" type="button">添加到白名单</button>
+          <button class="btn btn-ghost" id="whiteCancelBtn" type="button" style="display:none">取消编辑</button>
+        </div>
+        <div class="white-list" id="whiteList"><div class="data-empty">加载中…</div></div>
+      </div>
+    </section>
+
+    <!-- ===== 07 官方预约 / 固件 / 告警诊断 ===== -->
+    <section class="card area-diag" id="diagCard">
+      <div class="card-head">
+        <div class="card-title"><span class="idx">07</span><h2>官方预约 · 固件 · 故障告警</h2></div>
+        <button class="btn-text" id="diagRefreshBtn" type="button">刷新诊断</button>
+      </div>
+      <div id="diagTip" class="data-tip">登录并选择家充桩后，只读展示官方预约、固件版本与故障告警。</div>
+      <div id="diagBody" style="display:none">
+        <div class="diag-grid">
+          <div class="diag-box">
+            <h3>官方预约（只读）</h3>
+            <div class="diag-sub">官方预约的写入需要官方 APP 在桩旁通过蓝牙完成，本控制台仅读取展示与检测冲突。</div>
+            <div class="diag-list" id="diagPlanList"><div class="data-empty">加载中…</div></div>
+          </div>
+          <div class="diag-box">
+            <h3>固件版本</h3>
+            <div class="diag-sub">固件升级请在官方 APP 内操作；本控制台只读对比当前与最新固件。</div>
+            <div id="diagFirmware" style="margin-top:10px"></div>
+          </div>
+        </div>
+        <div class="diag-box" style="margin-top:14px">
+          <h3>故障告警明细</h3>
+          <div class="diag-sub">来自官方家充桩列表的 alarmRecords；无告警时显示“暂无故障告警”。</div>
+          <div class="alarm-list" id="diagAlarms"><div class="data-empty">加载中…</div></div>
         </div>
       </div>
     </section>
@@ -682,6 +933,18 @@
   </div>
 </div>
 
+<div class="modal-overlay" id="renameOverlay">
+  <div class="modal-card">
+    <h3>修改充电桩名称</h3>
+    <p>名称会同步到官方云端（与官方 APP“参数配置 → 桩名称”一致），本控制台和官方 APP 都会显示新名称。</p>
+    <div class="field"><input id="renameInput" maxlength="30" placeholder="输入充电桩名称" autocomplete="off"></div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" id="renameCancelBtn" type="button">取消</button>
+      <button class="btn btn-primary" id="renameSaveBtn" type="button">保存名称</button>
+    </div>
+  </div>
+</div>
+
 <script>
 (function(){
   'use strict';
@@ -695,11 +958,55 @@
     dataTab: 'stat',
     dataPile: null,
     statLoadedPile: null,
+    statReqId: 0,
     recordsLoaded: false,
     recordsPage: 1,
-    recordsPages: 1
+    recordsPages: 1,
+    telemetry: null,
+    telemetryTimer: null,
+    telemetryBusy: false,
+    diag: null,
+    diagLoadedPile: null,
+    diagLoading: false,
+    whiteList: [],
+    whiteEditingId: null,
+    whiteLoadedPile: null
   };
   var $ = function(id){ return document.getElementById(id); };
+
+  // ---------- 主题：跟随系统 / 浅色 / 深色 ----------
+  var THEME_KEY = 'runbao_theme';
+  var themeMode = 'auto';
+  try { themeMode = localStorage.getItem(THEME_KEY) || 'auto'; } catch(e){}
+  var darkMq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  function resolvedTheme(){
+    if (themeMode === 'auto') return (darkMq && darkMq.matches) ? 'dark' : 'light';
+    return themeMode === 'dark' ? 'dark' : 'light';
+  }
+  function applyTheme(){
+    var t = resolvedTheme();
+    document.documentElement.setAttribute('data-theme', t);
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', t === 'light' ? '#f2f7f4' : '#06100c');
+    var btn = $('themeBtn');
+    if (btn){
+      var ico = themeMode === 'auto' ? '🌓' : (themeMode === 'light' ? '☀' : '☾');
+      var lab = themeMode === 'auto' ? '跟随系统' : (themeMode === 'light' ? '浅色' : '深色');
+      btn.innerHTML = '<span class="theme-ico">' + ico + '</span><span class="theme-txt">' + lab + '</span>';
+      btn.title = '当前：' + lab + '（点击切换）';
+    }
+  }
+  function cycleTheme(){
+    themeMode = themeMode === 'auto' ? 'light' : (themeMode === 'light' ? 'dark' : 'auto');
+    try { localStorage.setItem(THEME_KEY, themeMode); } catch(e){}
+    applyTheme();
+    toast('主题已切换：' + (themeMode === 'auto' ? '跟随系统' : (themeMode === 'light' ? '浅色' : '深色')), 'success');
+  }
+  if (darkMq && darkMq.addEventListener){
+    darkMq.addEventListener('change', function(){ if (themeMode === 'auto') applyTheme(); });
+  } else if (darkMq && darkMq.addListener){
+    darkMq.addListener(function(){ if (themeMode === 'auto') applyTheme(); });
+  }
 
   function esc(s){
     return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
@@ -740,6 +1047,7 @@
     var st = S.state;
     if (!st) return;
     var logged = !!st.logged_in;
+    var ready = logged && !!st.pile_code;
 
     $('loginChip').className = 'login-chip' + (logged ? ' on' : '');
     $('loginChipText').textContent = logged ? ('已登录 · ' + (st.phone_masked || '')) : '未登录';
@@ -766,6 +1074,12 @@
     $('pilePlaceholder').style.display = logged ? 'none' : 'block';
     $('pileContent').style.display = logged ? 'block' : 'none';
     $('refreshStatusBtn').style.display = logged ? 'inline-flex' : 'none';
+    $('renameBtn').style.display = logged ? 'inline-flex' : 'none';
+
+    $('whiteGate').style.display = ready ? 'none' : 'block';
+    $('whiteBody').style.display = ready ? 'block' : 'none';
+    $('diagTip').style.display = ready ? 'none' : 'block';
+    $('diagBody').style.display = ready ? 'block' : 'none';
 
     if (logged){
       var sel = $('pileSelect');
@@ -782,6 +1096,23 @@
       $('pileCodeText').textContent = st.pile_code || '—';
       $('gunCodeText').textContent = st.gun_code || '—';
       renderStatus();
+      if (ready && S.diagLoadedPile !== st.pile_code){
+        S.diagLoadedPile = st.pile_code;
+        S.whiteLoadedPile = st.pile_code;
+        loadDiagnostics(false);
+        loadWhiteList(false);
+        scheduleTelemetry();
+      } else if (ready && !S.telemetryTimer){
+        scheduleTelemetry();
+      }
+    } else {
+      S.diag = null; S.diagLoadedPile = null;
+      S.whiteList = []; S.whiteLoadedPile = null;
+      S.telemetry = null;
+      if (S.telemetryTimer){ clearTimeout(S.telemetryTimer); S.telemetryTimer = null; }
+      renderDiagnostics();
+      renderWhiteList();
+      renderTelemetry();
     }
     renderSchedule();
     renderLogs();
@@ -793,32 +1124,53 @@
     var s = S.status;
     var ring = $('stateRing'), pill = $('statePill'), txt = $('stateText');
     ring.className = 'ring'; pill.className = 'state-pill';
+    $('connRow').innerHTML = '';
     if (!s){
       txt.textContent = '点击“刷新状态”读取';
+      renderAlarmBadge();
       return;
     }
     if (!s.ok){
       txt.textContent = s.error || '读取失败';
       pill.classList.add('s3');
+      renderAlarmBadge();
       return;
     }
     var code = String(s.state || '');
     var base = code.replace(/[^0-9]/g, '');
-    if (base === '2'){ ring.classList.add('s2'); pill.classList.add('s2'); }
+    if (code === 'maintenance' || base === '3' || base === '4'){ ring.classList.add('s3'); pill.classList.add('s3'); }
+    else if (base === '2'){ ring.classList.add('s2'); pill.classList.add('s2'); }
     else if (base === '5' || base === '6' || base === '7'){ ring.classList.add('s57'); pill.classList.add('s57'); }
-    else if (base === '3' || base === '4'){ ring.classList.add('s3'); pill.classList.add('s3'); }
     txt.textContent = s.state_text || ('状态码 ' + code);
+
+    var chips = [];
+    if (s.charge_type) chips.push('<span class="conn-chip">' + esc(s.charge_type) + '</span>');
+    if (s.gun_connected !== undefined) chips.push('<span class="conn-chip' + (s.gun_connected ? ' ok' : '') + '">枪：' + (s.gun_connected ? '已连接' : '未连接') + '</span>');
+    if (s.car_connected !== undefined) chips.push('<span class="conn-chip' + (s.car_connected ? ' ok' : '') + '">车：' + (s.car_connected ? '已插枪' : '未插枪') + '</span>');
+    if (s.source === 'getGunsState') chips.push('<span class="conn-chip">已与官方 APP 状态同步</span>');
+    $('connRow').innerHTML = chips.join('');
+
     if (s.gun_code) $('gunCodeText').textContent = s.gun_code;
     var startBtn = $('startBtn');
+    var startTxt = $('startBtnText');
     if (base === '2'){
       startBtn.classList.remove('stop-glow');
-      $('startBtnText').textContent = '充电中 · 点击可重新下发';
-      $('controlTip').textContent = '当前正在充电；如需停止请点右侧“结束充电”。';
+      startTxt.textContent = '充电中 · 点击可重新下发';
+      $('controlTip').textContent = '当前正在充电；实时数据每 5 秒自动刷新，如需停止请点右侧“结束充电”。';
     } else {
       startBtn.classList.remove('stop-glow');
-      $('startBtnText').textContent = '立即启动充电';
-      $('controlTip').textContent = '建议把极氪预约设在同一时间；若点了没充上，可隔一会儿再点一次。';
+      startTxt.textContent = '立即启动充电';
+      if (code === 'maintenance'){
+        $('controlTip').textContent = '充电桩处于维护中，暂时无法启动；请检查桩体或联系官方售后。';
+      } else if (base === '0'){
+        $('controlTip').textContent = '当前未检测到车辆插枪，启动前校验会阻止生成订单；请先插枪。';
+      } else if (base === '5' || base === '6' || base === '7'){
+        $('controlTip').textContent = '已插枪，未充电；启动前仍会校验插枪状态与官方预约冲突。';
+      } else {
+        $('controlTip').textContent = '启动前会自动校验插枪状态；未插枪不会生成订单。到点若正逢官方预约生效，会自动跳过。';
+      }
     }
+    renderAlarmBadge();
   }
 
   function pad2(n){ return (n < 10 ? '0' : '') + n; }
@@ -916,6 +1268,78 @@
     if (isNaN(n)) return '0';
     return digits === undefined ? String(Math.round(n * 100) / 100) : n.toFixed(digits);
   }
+  // ---------- 江西居民合表独立充电桩峰谷电价预估 ----------
+  var PRICE_PEAK = 0.65;   // 08:00–22:00
+  var PRICE_VALLEY = 0.50; // 22:00–次日 08:00
+  var PRICE_BASE = 0.62;   // 合表基准（平/尖或无法拆分时）
+  function toNum(v){
+    var n = parseFloat(v);
+    return isFinite(n) ? n : 0;
+  }
+  function parseLocalTime(str){
+    if (!str) return null;
+    var m = String(str).match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/);
+    if (!m) return null;
+    var d = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0));
+    return isNaN(d.getTime()) ? null : d;
+  }
+  function peakSecondsBetween(beg, end){
+    var peak = 0, guard = 0;
+    var d = new Date(beg.getFullYear(), beg.getMonth(), beg.getDate());
+    while (d < end && guard < 62){
+      guard++;
+      var pS = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 8, 0, 0);
+      var pE = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 22, 0, 0);
+      var a = beg > pS ? beg : pS;
+      var b = end < pE ? end : pE;
+      if (b > a) peak += (b - a) / 1000;
+      d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
+    }
+    return peak;
+  }
+  function recordKwh(it){
+    var raw = (it.chargeTotalElectricity != null && it.chargeTotalElectricity !== '') ? it.chargeTotalElectricity : it.chargeElectricity;
+    var n = parseFloat(raw);
+    if (!isFinite(n) || n <= 0) return 0;
+    // 官方订单 chargeTotalElectricity / chargeElectricity 均为 Wh，除以 1000 得度。
+    return n / 1000;
+  }
+  function estimateRecordFee(it, kwh){
+    if (!(kwh > 0)) kwh = 0;
+    var peak = toNum(it.peakAllElectricity);
+    var valley = toNum(it.valleyAllElectricity);
+    var flat = toNum(it.flatAllElectricity);
+    var sharp = toNum(it.sharpAllElectricity);
+    var sum = peak + valley + flat + sharp;
+    if (sum > 0.0001){
+      var scale = 0;
+      if (kwh <= 0) scale = 1;
+      else if (Math.abs(sum - kwh) / kwh <= 0.2) scale = 1;
+      else if (Math.abs(sum / 1000 - kwh) / kwh <= 0.2) scale = 1 / 1000;
+      if (scale){
+        var p = peak * scale, v = valley * scale, f = flat * scale, sh = sharp * scale;
+        return {
+          cost: p * PRICE_PEAK + v * PRICE_VALLEY + (f + sh) * PRICE_BASE,
+          source: 'official', peak: p, valley: v, flat: f, sharp: sh
+        };
+      }
+    }
+    var beg = parseLocalTime(it.chargeBegTime);
+    var end = parseLocalTime(it.chargeEndTime);
+    if (beg && end && end > beg && kwh > 0){
+      var totalSec = (end - beg) / 1000;
+      var pkSec = peakSecondsBetween(beg, end);
+      var ratio = totalSec > 0 ? Math.max(0, Math.min(1, pkSec / totalSec)) : 0;
+      var pk = kwh * ratio;
+      var vl = kwh - pk;
+      return {
+        cost: pk * PRICE_PEAK + vl * PRICE_VALLEY,
+        source: 'time', peak: pk, valley: vl, flat: 0, sharp: 0
+      };
+    }
+    return { cost: kwh * PRICE_BASE, source: 'base', peak: 0, valley: kwh, flat: 0, sharp: 0 };
+  }
+
   function showDataPane(tab){
     S.dataTab = tab;
     $('tabStatBtn').classList.toggle('active', tab === 'stat');
@@ -929,21 +1353,57 @@
   function loadChargeData(showToast){
     if (!S.state || !S.state.logged_in || !S.state.pile_code) return;
     $('statBars').innerHTML = '<div class="data-empty">加载中…</div>';
-    api('/api/charge_data', {time: statTimeValue()}).then(function(res){
+    $('statFee').textContent = '计算中…';
+    var time = statTimeValue();
+    api('/api/charge_data', {time: time}).then(function(res){
       if (!res.ok){
         $('statBars').innerHTML = '<div class="data-empty">' + esc(res.error || '读取充电数据失败') + '</div>';
+        $('statFee').textContent = '—';
         if (showToast) toast(res.error || '读取充电数据失败', 'error');
         return;
       }
       S.statLoadedPile = S.state.pile_code;
       renderChargeData(res.data || {});
+      loadMonthlyEstimate();
       if (showToast) toast('充电数据已刷新', 'success');
     });
+  }
+  function loadMonthlyEstimate(){
+    if (!S.state || !S.state.logged_in || !S.state.pile_code) return;
+    var reqId = ++S.statReqId;
+    var y = parseInt($('statYear').value, 10);
+    var m = parseInt($('statMonth').value, 10);
+    var lastDay = new Date(y, m, 0).getDate();
+    var beg = $('statYear').value + '-' + pad2(m) + '-01 00:00:00';
+    var end = $('statYear').value + '-' + pad2(m) + '-' + pad2(lastDay) + ' 23:59:59';
+    function finish(text){ if (reqId !== S.statReqId) return; $('statFee').textContent = text; }
+    function fetchPage(pg, acc, pages){
+      api('/api/charge_records', { page: pg, pageSize: 50, chargeBegTimeStart: beg, chargeBegTimeEnd: end }).then(function(res){
+        if (reqId !== S.statReqId) return;
+        if (!res.ok){ finish('—'); return; }
+        var d = res.data || {};
+        var list = d.list || [];
+        acc = acc.concat(list);
+        var totalPages = parseInt(d.pages, 10) || 1;
+        if (pg < totalPages && pg < 20){
+          fetchPage(pg + 1, acc, totalPages);
+          return;
+        }
+        var total = 0;
+        acc.forEach(function(it){
+          var kwh = recordKwh(it);
+          if (kwh > 0) total += estimateRecordFee(it, kwh).cost;
+        });
+        finish(total > 0 ? ('¥' + total.toFixed(2) + '（预估）') : '—');
+      });
+    }
+    fetchPage(1, [], 1);
   }
   function renderChargeData(d){
     $('statTimes').textContent = (d.totalChargeTimes != null ? d.totalChargeTimes : 0) + ' 次';
     $('statLen').textContent = fmtDuration(d.totalChargeTimeLength);
     $('statKwh').textContent = fmtNum(d.totalChargeElectricity, 2) + ' 度';
+    $('statFee').textContent = '计算中…';
     var beg = (d.beginTime || '').split(' ')[0].replace(/-/g, '/');
     var end = (d.endTime || '').split(' ')[0].replace(/-/g, '/');
     var compactEnd = (beg && end && beg.slice(0, 7) === end.slice(0, 7)) ? end.slice(5) : end;
@@ -979,6 +1439,19 @@
     }
     return { text: String(st == null ? '未知状态' : st), code: '' };
   }
+  var STOP_REASON_TEXT = {
+    '1':'桩不可用','2':'手动停止','3':'枪未连接','4':'车辆未准备就绪','5':'车辆请求停止',
+    '6':'连接异常停止','7':'到达设定条件停止','8':'账户余额不足停止','9':'电表故障停止',
+    '10':'急停停止','11':'门禁停止','12':'掉电停止','13':'接触器故障停止','14':'欠压停止',
+    '15':'过压停止','16':'过流停止','17':'其他原因','18':'漏电流保护停止','26':'过温停止',
+    '27':'接地异常','28':'电表计量异常停止'
+  };
+  function fmtKwh(v){
+    var n = parseFloat(v);
+    if (!isFinite(n)) n = 0;
+    n = Math.round(n * 1000) / 1000;
+    return String(n);
+  }
   function loadChargeRecords(showToast){
     if (!S.state || !S.state.logged_in || !S.state.pile_code) return;
     $('recordsList').innerHTML = '<div class="data-empty">加载中…</div>';
@@ -1006,13 +1479,21 @@
       $('recordsList').innerHTML = list.map(function(it){
         var si = stateInfo(it.state);
         var cls = /完成|结束|已结束/.test(si.text) ? ' ok' : (/充电中|进行中/.test(si.text) ? ' run' : '');
-        var rawKwh = (it.chargeTotalElectricity != null && it.chargeTotalElectricity !== '') ? it.chargeTotalElectricity : it.chargeElectricity;
-        var kwh = (parseFloat(rawKwh) || 0) / 100;
+        var kwh = recordKwh(it);
+        var est = estimateRecordFee(it, kwh);
         var dur = fmtDuration(it.chargeTimeLength);
         var fee = parseFloat(it.electricityFee) > 0 ? it.electricityFee : '';
         var svc = parseFloat(it.serviceFee) > 0 ? it.serviceFee : '';
         var aft = parseFloat(it.afterAmount) > 0 ? it.afterAmount : '';
         var amount = aft || fee;
+        var endReason = it.chargeEndReasonMsg || STOP_REASON_TEXT[String(it.chargeEndReason || '')] || '';
+        var splitText = '';
+        if (est.source === 'official'){
+          splitText = '峰 ' + fmtKwh(est.peak) + ' / 谷 ' + fmtKwh(est.valley) + ' 度（官方分时）';
+        } else if (est.source === 'time'){
+          splitText = '峰 ' + fmtKwh(est.peak) + ' / 谷 ' + fmtKwh(est.valley) + ' 度（按时段折算）';
+        }
+        var feeText = kwh > 0 ? ('¥' + est.cost.toFixed(2)) : '';
         return '<div class="rec-item">' +
           '<div class="rec-top"><span class="rec-no">充电编号 ' + esc(it.chargeOrderNo || '—') + '</span>' +
           '<span class="rec-state' + cls + '">' + esc(si.text) + '</span></div>' +
@@ -1020,12 +1501,14 @@
             '<span>枪号 <b>' + esc(it.gunCode || '—') + '</b></span>' +
             '<span>开始 <b>' + esc(it.chargeBegTime || '—') + '</b></span>' +
             '<span>结束 <b>' + esc(it.chargeEndTime || '—') + '</b></span>' +
-            '<span>电量 <b>' + esc(fmtNum(kwh, 2)) + ' 度</b></span>' +
+            '<span>电量 <b>' + esc(fmtKwh(kwh)) + ' 度</b></span>' +
+            (splitText ? '<span>分时电量 <b>' + esc(splitText) + '</b></span>' : '') +
+            (feeText ? '<span>预估电费 <b class="rec-fee">' + esc(feeText) + '</b></span>' : '') +
             '<span>时长 <b>' + esc(dur) + '</b></span>' +
-            (fee ? '<span>电费 <b>' + esc(fee) + '</b></span>' : '') +
+            (fee ? '<span>账单电费 <b>' + esc(fee) + '</b></span>' : '') +
             (svc ? '<span>服务费 <b>' + esc(svc) + '</b></span>' : '') +
             (amount ? '<span>结算金额 <b>' + esc(amount) + '</b></span>' : '') +
-            (it.chargeEndReasonMsg ? '<span>结束原因 <b>' + esc(it.chargeEndReasonMsg) + '</b></span>' : '') +
+            (endReason ? '<span>结束原因 <b>' + esc(endReason) + '</b></span>' : '') +
           '</div></div>';
       }).join('');
       if (showToast) toast('充电记录已刷新', 'success');
@@ -1049,6 +1532,289 @@
       loadChargeData();
       if (S.dataTab === 'records') loadChargeRecords();
     }
+  }
+
+  // ---------- 实时充电遥测 ----------
+  function formatPower(v){
+    var s = String(v == null ? '' : v).trim();
+    if (!s) return '—';
+    if (/kw|w/i.test(s)) return s;
+    return s + ' kW';
+  }
+  function loadTelemetry(showToast){
+    if (!S.state || !S.state.logged_in || !S.state.pile_code) return Promise.resolve();
+    if (S.telemetryBusy) return Promise.resolve();
+    S.telemetryBusy = true;
+    return api('/api/telemetry', {}).then(function(res){
+      S.telemetryBusy = false;
+      S.telemetry = res;
+      renderTelemetry();
+      if (showToast){
+        toast(res.ok ? (res.charging ? '实时充电数据已刷新' : '当前没有充电中的订单') : (res.error || '读取实时数据失败'), res.ok ? 'success' : 'error');
+      }
+    });
+  }
+  function scheduleTelemetry(){
+    if (S.telemetryTimer){ clearTimeout(S.telemetryTimer); S.telemetryTimer = null; }
+    if (!S.state || !S.state.logged_in || !S.state.pile_code) return;
+    loadTelemetry(false).then(function(){
+      var charging = !!(S.telemetry && S.telemetry.ok && S.telemetry.charging);
+      if (S.state && S.state.logged_in && S.state.pile_code){
+        S.telemetryTimer = setTimeout(scheduleTelemetry, charging ? 5000 : 15000);
+      }
+    });
+  }
+  function renderTelemetry(){
+    var t = S.telemetry;
+    var ready = !!(S.state && S.state.logged_in && S.state.pile_code);
+    if (!ready){
+      $('telPower').textContent = '—'; $('telEnergy').textContent = '—';
+      $('telDuration').textContent = '—'; $('telType').textContent = '—';
+      $('telemetryHint').textContent = '登录后显示';
+      $('telFoot').textContent = '登录并选择家充桩后，充电中会在这里实时显示。';
+      return;
+    }
+    if (!t){ $('telFoot').textContent = '等待实时数据…'; return; }
+    if (!t.ok){
+      $('telPower').textContent = '—'; $('telEnergy').textContent = '—';
+      $('telDuration').textContent = '—'; $('telType').textContent = '—';
+      $('telemetryHint').textContent = '';
+      $('telFoot').textContent = t.error || '读取实时充电数据失败';
+      return;
+    }
+    if (t.charging){
+      $('telPower').textContent = formatPower(t.power);
+      $('telEnergy').textContent = (t.electricity !== undefined && t.electricity !== null && String(t.electricity) !== '') ? fmtKwh(t.electricity) : '—';
+      var secs = parseFloat(t.time_length);
+      if (!isFinite(secs) || secs <= 0){
+        var b = parseLocalTime(t.charge_beg_time);
+        secs = b ? Math.max(0, Math.floor((Date.now() - b.getTime()) / 1000)) : 0;
+      }
+      $('telDuration').textContent = secs > 0 ? fmtDuration(secs) : '—';
+      $('telType').textContent = t.charge_type || (S.status && S.status.charge_type) || '—';
+      $('telemetryHint').textContent = '充电中 · 每 5 秒刷新';
+      var foot = ['订单 ' + (t.order_no || '—')];
+      if (t.gun_code) foot.push('枪号 ' + t.gun_code);
+      if (t.soc) foot.push('SOC ' + t.soc + '%');
+      if (t.fee) foot.push('订单金额 ' + t.fee);
+      if (t.charge_beg_time) foot.push('开始 ' + t.charge_beg_time);
+      $('telFoot').textContent = foot.join(' · ');
+    } else {
+      $('telPower').textContent = '—'; $('telEnergy').textContent = '—';
+      $('telDuration').textContent = '—'; $('telType').textContent = (S.status && S.status.charge_type) || '—';
+      $('telemetryHint').textContent = '空闲时每 15 秒检查';
+      $('telFoot').textContent = '当前没有充电中的订单。' + (t.order_no ? ' 最近订单：' + t.order_no : '');
+    }
+  }
+
+  // ---------- 官方预约 / 固件 / 告警诊断 ----------
+  function appointmentActiveClient(x){
+    var st = String((x && x.startTime) || ''), en = String((x && x.endTime) || '');
+    function mins(s){
+      var p = s.split(':');
+      if (p.length < 2) return null;
+      var h = parseInt(p[0], 10), m = parseInt(p[1], 10);
+      if (isNaN(h) || isNaN(m)) return null;
+      return h * 60 + m;
+    }
+    var a = mins(st), b = mins(en);
+    if (a === null || b === null || a === b) return false;
+    var now = new Date();
+    var ps = parseLocalTime(x && x.planStartTime);
+    var pe = parseLocalTime(x && x.planEndTime);
+    if (ps && ps.getTime() > now.getTime()) return false;
+    if (pe && pe.getTime() < now.getTime()) return false;
+    var cur = now.getHours() * 60 + now.getMinutes();
+    if (a < b) return cur >= a && cur < b;
+    return cur >= a || cur < b;
+  }
+  function loadDiagnostics(showToast){
+    if (!S.state || !S.state.logged_in || !S.state.pile_code) return;
+    if (S.diagLoading) return;
+    S.diagLoading = true;
+    $('diagPlanList').innerHTML = '<div class="data-empty">读取中…</div>';
+    $('diagFirmware').innerHTML = '<div class="data-empty">读取中…</div>';
+    $('diagAlarms').innerHTML = '<div class="data-empty">读取中…</div>';
+    api('/api/diagnostics', {}).then(function(res){
+      S.diagLoading = false;
+      S.diag = res;
+      if (S.state) S.diagLoadedPile = S.state.pile_code;
+      renderDiagnostics();
+      if (showToast) toast(res.ok ? '诊断信息已刷新' : (res.error || '读取诊断信息失败'), res.ok ? 'success' : 'error');
+    });
+  }
+  function renderAlarmBadge(){
+    var box = $('alarmBadge');
+    var ready = !!(S.state && S.state.logged_in && S.state.pile_code);
+    var alarms = (S.diag && S.diag.ok && Array.isArray(S.diag.alarms)) ? S.diag.alarms : [];
+    if (!ready || !alarms.length){ box.style.display = 'none'; box.innerHTML = ''; return; }
+    var names = alarms.slice(0, 2).map(function(a){
+      return a.alarmName || a.alarmInfo || ('故障码 ' + (a.alarmCode || '?'));
+    }).join('、');
+    box.innerHTML = '<span>⚠ 检测到 ' + alarms.length + ' 条故障告警：' + esc(names) + (alarms.length > 2 ? ' 等' : '') + '</span>' +
+      '<button class="chip" type="button" id="alarmJumpBtn">查看详情</button>';
+    box.style.display = 'flex';
+    $('alarmJumpBtn').addEventListener('click', function(){
+      $('diagCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+  function renderDiagnostics(){
+    var ready = !!(S.state && S.state.logged_in && S.state.pile_code);
+    var d = S.diag;
+    if (!ready){
+      $('diagPlanList').innerHTML = '';
+      $('diagFirmware').innerHTML = '';
+      $('diagAlarms').innerHTML = '';
+      renderAlarmBadge();
+      return;
+    }
+    if (!d){ renderAlarmBadge(); return; }
+    if (!d.ok){
+      var err = '<div class="data-empty">' + esc(d.error || '读取诊断信息失败') + '</div>';
+      $('diagPlanList').innerHTML = err;
+      $('diagFirmware').innerHTML = err;
+      $('diagAlarms').innerHTML = err;
+      renderAlarmBadge();
+      return;
+    }
+    // 官方预约
+    var plan = d.plan || {};
+    var details = Array.isArray(plan.appointDetails) ? plan.appointDetails : [];
+    if (!details.length){
+      $('diagPlanList').innerHTML = '<div class="data-empty">' + (d.plan_error ? esc(d.plan_error) : '官方暂未设置预约') + '</div>';
+    } else {
+      $('diagPlanList').innerHTML = details.map(function(x){
+        var active = appointmentActiveClient(x);
+        var time = (x.startTime || '—') + '–' + (x.endTime || '—');
+        var mode = x.appointModelMessage || '官方预约';
+        var extra = [];
+        if (x.planStartTime) extra.push('计划开始 ' + x.planStartTime);
+        if (x.appointCustomerName) extra.push('预约人 ' + x.appointCustomerName);
+        return '<div class="diag-item"><b>' + esc(mode) + ' · ' + esc(time) + (active ? ' <span class="white-tag">当前生效中</span>' : '') + '</b>' +
+          (extra.length ? '<span>' + esc(extra.join(' · ')) + '</span>' : '') + '</div>';
+      }).join('');
+    }
+    // 固件
+    var fw = d.firmware || {};
+    var curRaw = fw.current;
+    var curText = (curRaw === null || curRaw === undefined || curRaw === '') ? '—' : String(curRaw);
+    var latest = fw.latest || null;
+    var latestVer = fw.latest_version || (latest && latest.versionNumber) || '';
+    var latestText = latestVer ? String(latestVer) : '—';
+    var curInt = parseInt(curText, 10);
+    var html = '' +
+      '<div class="fw-row"><span>当前固件</span><b>' + esc(curText) + '</b></div>' +
+      '<div class="fw-row"><span>官方最新固件</span><b>' + esc(latestText) + '</b></div>' +
+      (latest && latest.versionName ? '<div class="fw-row"><span>固件名称</span><b>' + esc(latest.versionName) + '</b></div>' : '') +
+      (latest && latest.releaseTime ? '<div class="fw-row"><span>发布时间</span><b>' + esc(latest.releaseTime) + '</b></div>' : '') +
+      (latest && latest.content ? '<div class="diag-note">更新说明：' + esc(latest.content) + '</div>' : '');
+    if (fw.error) html += '<div class="diag-note">' + esc(fw.error) + '</div>';
+    if (!isNaN(curInt) && curInt < 34){
+      html += '<div class="warn-box">当前固件版本 ' + esc(curText) + ' 低于 34：官方仅提供「无损预约」，预约模式无法选择「定时唤醒」。请先在官方 APP 内升级固件，升级后再设置。</div>';
+    } else if (!isNaN(curInt)){
+      html += '<div class="ok-box">当前固件版本 ' + esc(curText) + ' 已满足定时唤醒门槛（≥34）。官方预约模式入口是否显示，还取决于官方 APP 版本与蓝牙连接状态。</div>';
+    }
+    $('diagFirmware').innerHTML = html;
+    // 告警明细
+    var alarms = Array.isArray(d.alarms) ? d.alarms : [];
+    if (!alarms.length){
+      $('diagAlarms').innerHTML = '<div class="data-empty">暂无故障告警</div>';
+    } else {
+      $('diagAlarms').innerHTML = alarms.map(function(a){
+        var title = a.alarmName || a.alarmInfo || ('故障码 ' + (a.alarmCode || '?'));
+        var meta = [];
+        if (a.alarmCode) meta.push('故障码 ' + a.alarmCode);
+        if (a.alarmLevel) meta.push('级别 ' + a.alarmLevel);
+        if (a.createTime) meta.push(a.createTime);
+        if (a.alarmSource) meta.push('来源 ' + a.alarmSource);
+        if (a.alarmNum) meta.push('次数 ' + a.alarmNum);
+        if (a.deviceCode) meta.push('设备 ' + a.deviceCode);
+        if (a.alarmInfo && a.alarmInfo !== title) meta.push(a.alarmInfo);
+        return '<div class="alarm-item"><div class="al-top"><span>' + esc(title) + '</span></div>' +
+          (meta.length ? '<div class="al-meta">' + esc(meta.join(' · ')) + '</div>' : '') + '</div>';
+      }).join('');
+    }
+    renderAlarmBadge();
+  }
+
+  // ---------- 家充桩授权白名单 ----------
+  function whiteResetForm(){
+    S.whiteEditingId = null;
+    $('whiteNameInput').value = '';
+    $('whitePhoneInput').value = '';
+    $('whiteRelationSelect').value = 'family';
+    $('whiteSaveBtn').textContent = '添加到白名单';
+    $('whiteSaveBtn').disabled = false;
+    $('whiteCancelBtn').style.display = 'none';
+  }
+  function loadWhiteList(showToast){
+    if (!S.state || !S.state.logged_in || !S.state.pile_code) return;
+    if (S.whiteLoading) return;
+    S.whiteLoading = true;
+    S.whiteError = '';
+    $('whiteList').innerHTML = '<div class="data-empty">加载中…</div>';
+    api('/api/white_list/list', {}).then(function(res){
+      S.whiteLoading = false;
+      if (!res.ok){
+        S.whiteError = res.error || '读取白名单失败';
+        S.whiteList = [];
+      } else {
+        S.whiteList = res.list || [];
+      }
+      if (S.state) S.whiteLoadedPile = S.state.pile_code;
+      renderWhiteList();
+      if (showToast) toast(res.ok ? '白名单已刷新' : S.whiteError, res.ok ? 'success' : 'error');
+    });
+  }
+  function renderWhiteList(){
+    var box = $('whiteList');
+    if (!box) return;
+    var ready = !!(S.state && S.state.logged_in && S.state.pile_code);
+    if (!ready){ box.innerHTML = ''; return; }
+    if (S.whiteError){ box.innerHTML = '<div class="data-empty">' + esc(S.whiteError) + '</div>'; return; }
+    var list = S.whiteList || [];
+    if (!list.length){
+      box.innerHTML = '<div class="data-empty">白名单为空。添加授权人后，对方可在官方 APP 中看到并使用你的家充桩授权。</div>';
+      return;
+    }
+    box.innerHTML = list.map(function(it, idx){
+      var name = it.customerName || it.name || '未命名';
+      var rel = it.relation_text || '';
+      var phone = it.phone || '';
+      var self = !!it.is_self;
+      var ops = self
+        ? '<span class="white-tag">本人 · 不可编辑删除</span>'
+        : '<div class="white-ops"><button class="chip" type="button" data-white-edit="' + idx + '">编辑</button><button class="chip del" type="button" data-white-del="' + idx + '">删除</button></div>';
+      return '<div class="white-item"><div class="white-info"><b>' + esc(name) + (rel ? ' <span class="white-tag">' + esc(rel) + '</span>' : '') + '</b><span>' + esc(phone || '—') + '</span></div>' + ops + '</div>';
+    }).join('');
+  }
+  function whiteStartEdit(idx){
+    var it = (S.whiteList || [])[idx];
+    if (!it) return;
+    if (it.is_self){ toast('本人不可以编辑和删除', 'error'); return; }
+    S.whiteEditingId = it.id || '';
+    $('whiteNameInput').value = it.customerName || it.name || '';
+    $('whitePhoneInput').value = it.phone || '';
+    $('whiteRelationSelect').value = it.relation || 'family';
+    $('whiteSaveBtn').textContent = '保存修改';
+    $('whiteCancelBtn').style.display = 'inline-flex';
+    $('whiteNameInput').focus();
+  }
+  function whiteDelete(idx){
+    var it = (S.whiteList || [])[idx];
+    if (!it) return;
+    if (it.is_self){ toast('本人不可以编辑和删除', 'error'); return; }
+    if (!confirm('确定从白名单中删除「' + (it.customerName || it.name || it.phone || '该授权人') + '」吗？')) return;
+    api('/api/white_list/delete', { id: it.id }).then(function(res){
+      if (res.ok){
+        S.whiteList = res.list || [];
+        if (S.whiteEditingId === it.id) whiteResetForm();
+        renderWhiteList();
+        toast('已删除白名单授权人', 'success');
+      } else {
+        toast(res.error || '删除失败', 'error');
+      }
+    });
   }
 
   // ---------- 倒计时 ----------
@@ -1099,6 +1865,8 @@
         else toast(res.error || '状态读取失败', 'error');
       }
       refreshState();
+      loadDiagnostics(false);
+      scheduleTelemetry();
     });
   }
 
@@ -1162,21 +1930,36 @@
 
   $('refreshStatusBtn').addEventListener('click', function(){ doRefreshStatus(false); });
 
-  $('startBtn').addEventListener('click', function(){
+  function resetStartBtn(btn){
+    btn.disabled = false;
+    var charging = !!(S.status && S.status.ok && String(S.status.state) === '2');
+    btn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 2a1 1 0 0 1 1 1v9.6l2.3-2.3a1 1 0 0 1 1.4 1.4l-4 4a1 1 0 0 1-1.4 0l-4-4a1 1 0 1 1 1.4-1.4l2.3 2.3V3a1 1 0 0 1 1-1Zm-7 16a1 1 0 0 1 1 1 1 1 0 0 0 1 1h10a1 1 0 0 0 1-1 1 1 0 1 1 2 0 3 3 0 0 1-3 3H7a3 3 0 0 1-3-3 1 1 0 0 1 1-1Z"/></svg><span id="startBtnText">' + (charging ? '充电中 · 点击可重新下发' : '立即启动充电') + '</span>';
+  }
+  function doStartRequest(force, btn){
     if (!S.state || !S.state.logged_in){ toast('请先登录', 'error'); return; }
-    var btn = this;
-    setBusy(btn, true, '正在下发启动…');
-    api('/api/start', {}).then(function(res){
-      setBusy(btn, false);
-      btn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 2a1 1 0 0 1 1 1v9.6l2.3-2.3a1 1 0 0 1 1.4 1.4l-4 4a1 1 0 0 1-1.4 0l-4-4a1 1 0 1 1 1.4-1.4l2.3 2.3V3a1 1 0 0 1 1-1Zm-7 16a1 1 0 0 1 1 1 1 1 0 0 0 1 1h10a1 1 0 0 0 1-1 1 1 0 1 1 2 0 3 3 0 0 1-3 3H7a3 3 0 0 1-3-3 1 1 0 0 1 1-1Z"/></svg><span id="startBtnText">立即启动充电</span>';
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spin"></span>' + (force ? '正在重新下发…' : '正在校验并启动…');
+    api('/api/start', force ? { force: true } : {}).then(function(res){
+      if (res.conflict && !force){
+        resetStartBtn(btn);
+        if (confirm((res.error || '检测到官方预约正在生效。') + '\n\n仍要手动启动吗？')){
+          doStartRequest(true, btn);
+        }
+        return;
+      }
+      resetStartBtn(btn);
       if (res.ok){
         toast(res.already ? '桩已在充电中' : ('✅ 已下发开启充电' + (res.order_no ? ' · ' + res.order_no : '')), 'success');
       } else {
         toast(res.message || res.error || '启动失败', 'error');
       }
-      refreshState().then(function(){ setTimeout(function(){ doRefreshStatus(true); }, 1800); });
+      refreshState().then(function(){
+        setTimeout(function(){ doRefreshStatus(true); }, 1800);
+        scheduleTelemetry();
+      });
     });
-  });
+  }
+  $('startBtn').addEventListener('click', function(){ doStartRequest(false, this); });
 
   $('stopBtn').addEventListener('click', function(){
     if (!S.state || !S.state.logged_in){ toast('请先登录', 'error'); return; }
@@ -1304,7 +2087,78 @@
     loadChargeRecords();
   });
 
+  // ---------- 主题 / 改名 / 白名单 / 诊断事件 ----------
+  $('themeBtn').addEventListener('click', cycleTheme);
+  applyTheme();
+
+  function openRenameModal(){
+    if (!S.state || !S.state.logged_in){ toast('请先登录', 'error'); return; }
+    $('renameInput').value = (S.state && S.state.pile_name) || '';
+    $('renameOverlay').classList.add('show');
+    setTimeout(function(){ try { $('renameInput').focus(); $('renameInput').select(); } catch(e){} }, 60);
+  }
+  function closeRenameModal(){ $('renameOverlay').classList.remove('show'); }
+  $('renameBtn').addEventListener('click', openRenameModal);
+  $('renameCancelBtn').addEventListener('click', closeRenameModal);
+  $('renameOverlay').addEventListener('click', function(e){ if (e.target === this) closeRenameModal(); });
+  $('renameInput').addEventListener('keydown', function(e){ if (e.key === 'Enter') $('renameSaveBtn').click(); });
+  $('renameSaveBtn').addEventListener('click', function(){
+    var name = $('renameInput').value.trim();
+    if (!name){ toast('请输入充电桩名称', 'error'); return; }
+    if (name.length > 30){ toast('充电桩名称不能超过 30 个字', 'error'); return; }
+    var btn = this;
+    btn.disabled = true; btn.textContent = '保存中…';
+    api('/api/rename_pile', { name: name }).then(function(res){
+      btn.disabled = false; btn.textContent = '保存名称';
+      if (res.ok){
+        closeRenameModal();
+        toast('充电桩名称已更新', 'success');
+        refreshState().then(function(){ doRefreshStatus(false); });
+      } else {
+        toast(res.error || '修改充电桩名称失败', 'error');
+      }
+    });
+  });
+
+  $('diagRefreshBtn').addEventListener('click', function(){ loadDiagnostics(true); });
+  $('whiteRefreshBtn').addEventListener('click', function(){ loadWhiteList(true); });
+
+  $('whiteSaveBtn').addEventListener('click', function(){
+    if (!S.state || !S.state.logged_in){ toast('请先登录', 'error'); return; }
+    var name = $('whiteNameInput').value.trim();
+    var phone = $('whitePhoneInput').value.trim();
+    var relation = $('whiteRelationSelect').value;
+    if (!name){ toast('请输入授权人姓名', 'error'); return; }
+    if (!/^1\d{10}$/.test(phone)){ toast('请输入 11 位手机号', 'error'); return; }
+    var editing = S.whiteEditingId;
+    var btn = this;
+    btn.disabled = true; btn.textContent = editing ? '保存中…' : '添加中…';
+    var path = editing ? '/api/white_list/update' : '/api/white_list/add';
+    var payload = editing ? { id: editing, name: name, phone: phone, relation: relation } : { name: name, phone: phone, relation: relation };
+    api(path, payload).then(function(res){
+      btn.disabled = false;
+      if (res.ok){
+        S.whiteList = res.list || [];
+        S.whiteError = '';
+        whiteResetForm();
+        renderWhiteList();
+        toast(res.message || (editing ? '白名单已更新' : '已添加到白名单'), 'success');
+      } else {
+        btn.textContent = editing ? '保存修改' : '添加到白名单';
+        toast(res.error || '保存白名单失败', 'error');
+      }
+    });
+  });
+  $('whiteCancelBtn').addEventListener('click', function(){ whiteResetForm(); });
+  $('whiteList').addEventListener('click', function(e){
+    var editBtn = e.target.closest('[data-white-edit]');
+    if (editBtn){ whiteStartEdit(parseInt(editBtn.dataset.whiteEdit, 10)); return; }
+    var delBtn = e.target.closest('[data-white-del]');
+    if (delBtn){ whiteDelete(parseInt(delBtn.dataset.whiteDel, 10)); }
+  });
+
   // 首次加载 & 轮询状态（同步日志与定时）
+  applyTheme();
   initTimeSelects();
   initStatSelects();
   refreshState();

@@ -4,7 +4,7 @@
 // 逆向自 润宝快充 Android APK：登录 → 生成充电订单 → 开启充电
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-use chrono::{Local, LocalResult, NaiveTime, TimeZone};
+use chrono::{Local, LocalResult, NaiveDateTime, NaiveTime, TimeZone, Timelike};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::VecDeque;
@@ -17,7 +17,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tiny_http::{Header, Request, Response, Server};
 
 const APP_NAME: &str = "runbao-console";
-const VERSION: &str = "1.1.0";
+const VERSION: &str = "1.2.0";
 const HOST: &str = "127.0.0.1";
 const DEFAULT_PORT: u16 = 8765;
 const BASE_URL: &str = "https://app.rcd-cloud.com";
@@ -156,15 +156,201 @@ fn mask_phone(s: &str) -> String {
 
 fn state_names(code: &str) -> Option<&'static str> {
     match code {
-        "0" => Some("空闲"),
+        "0" => Some("空闲（未插枪）"),
         "1" => Some("待机"),
         "2" => Some("充电中"),
         "3" => Some("故障"),
         "4" => Some("离线"),
-        "5" => Some("已插枪 · 可启动"),
-        "6" => Some("已插枪就绪"),
-        "7" => Some("车端已请求 · 可启动"),
+        "5" => Some("已插枪，未充电"),
+        "6" => Some("已插枪，未充电"),
+        "7" => Some("已插枪，未充电"),
+        "maintenance" => Some("维护中"),
         _ => None,
+    }
+}
+
+fn alarm_name(code: &str) -> &'static str {
+    match code.trim() {
+        "1" => "读卡器断开连接",
+        "2" => "车端异常",
+        "3" => "过温警告",
+        "4" => "漏电流自检失败",
+        "11" => "防雷器报警",
+        "12" => "屏幕断开连接",
+        "13" => "网线未连接",
+        "14" => "网络异常",
+        "15" => "未连接到服务器",
+        "21" => "急停故障",
+        "22" => "门禁",
+        "23" => "掉电故障",
+        "24" => "漏电流故障",
+        "25" => "漏电流设备自检故障",
+        "26" => "过温故障",
+        "27" => "接地故障",
+        "31" => "电表通讯故障",
+        "32" => "输入欠压报警",
+        "33" => "输入过流报警",
+        "34" => "输入过压报警",
+        "35" => "地锁通讯故障",
+        "36" => "接触器故障",
+        "37" => "电表计量异常故障",
+        _ => "未知故障",
+    }
+}
+
+fn json_code(v: Option<&Value>) -> Option<i64> {
+    let v = v?;
+    if let Some(n) = v.as_i64() {
+        return Some(n);
+    }
+    if let Some(s) = v.as_str() {
+        return s.trim().parse::<i64>().ok();
+    }
+    if let Some(n) = v.as_f64() {
+        return Some(n as i64);
+    }
+    None
+}
+
+fn nested_code(v: &Value, key: &str) -> Option<i64> {
+    json_code(v.get(key).and_then(|x| x.get("code")))
+}
+
+fn parse_hhmm_minutes(s: &str) -> Option<i64> {
+    let parts: Vec<&str> = s.trim().split(':').collect();
+    if parts.len() < 2 {
+        return None;
+    }
+    let h: i64 = parts[0].trim().parse().ok()?;
+    let m: i64 = parts[1].trim().parse().ok()?;
+    if !(0..=23).contains(&h) || !(0..=59).contains(&m) {
+        return None;
+    }
+    Some(h * 60 + m)
+}
+
+fn parse_local_datetime(s: &str) -> Option<NaiveDateTime> {
+    NaiveDateTime::parse_from_str(s.trim(), "%Y-%m-%d %H:%M:%S").ok()
+}
+
+fn appointment_is_active(d: &Value) -> bool {
+    let st = match d.get("startTime").and_then(|x| x.as_str()).and_then(parse_hhmm_minutes) {
+        Some(v) => v,
+        None => return false,
+    };
+    let en = match d.get("endTime").and_then(|x| x.as_str()).and_then(parse_hhmm_minutes) {
+        Some(v) => v,
+        None => return false,
+    };
+    let now = Local::now();
+    let now_naive = now.naive_local();
+    if let Some(ps) = d.get("planStartTime").and_then(|x| x.as_str()).and_then(parse_local_datetime) {
+        if ps > now_naive {
+            return false;
+        }
+    }
+    if let Some(pe) = d.get("planEndTime").and_then(|x| x.as_str()).and_then(parse_local_datetime) {
+        if pe < now_naive {
+            return false;
+        }
+    }
+    let cur = now.hour() as i64 * 60 + now.minute() as i64;
+    if st < en {
+        cur >= st && cur < en
+    } else if st > en {
+        cur >= st || cur < en
+    } else {
+        false
+    }
+}
+
+fn appointment_desc(d: &Value) -> String {
+    let s = d.get("startTime").map(val_to_string).unwrap_or_default();
+    let e = d.get("endTime").map(val_to_string).unwrap_or_default();
+    let m = d.get("appointModelMessage").map(val_to_string).unwrap_or_default();
+    let mut out = format!("{}–{}", if s.is_empty() { "—".into() } else { s }, if e.is_empty() { "—".into() } else { e });
+    if !m.is_empty() {
+        out.push_str(&format!("，{}", m));
+    }
+    out
+}
+
+fn active_appointment_in(details: &[Value]) -> Option<Value> {
+    details.iter().find(|d| appointment_is_active(d)).cloned()
+}
+
+fn fetch_appointment_details(_st: &AppState, cfg: &Config) -> Result<Vec<Value>, String> {
+    let path = format!("/app/v1/personal/pile/planAndConfig/{}", cfg.pile_code);
+    let resp = api_request("GET", &path, None, None, Some(cfg))?;
+    if !is_ok(&resp) {
+        return Err(resp_msg(&resp, "读取官方预约失败"));
+    }
+    Ok(resp
+        .get("data")
+        .and_then(|d| d.get("appointDetails"))
+        .and_then(|d| d.as_array())
+        .cloned()
+        .unwrap_or_default())
+}
+
+fn current_official_appointment(st: &AppState) -> Option<Value> {
+    let cfg = st.cfg_snap();
+    if cfg.access_token.is_empty() || cfg.pile_code.is_empty() {
+        return None;
+    }
+    let details = fetch_appointment_details(st, &cfg).ok()?;
+    active_appointment_in(&details)
+}
+
+fn settle_gun_state(gs: &Value) -> (String, String, bool, bool, String, bool) {
+    // 返回：(state_code, state_text, plugged, car_connected, charge_type, maintenance)
+    let gconn = nested_code(gs, "gunConnectionState");
+    let car = nested_code(gs, "carConnectionState");
+    let gs_code = nested_code(gs, "gunStates");
+    let cur_type = nested_code(gs, "currentType");
+    let car_connected = car == Some(2);
+    let charge_type = match cur_type {
+        Some(1) => "快充".to_string(),
+        Some(2) => "慢充".to_string(),
+        _ => String::new(),
+    };
+    if gconn == Some(0) || gs_code == Some(6) {
+        return ("maintenance".into(), "维护中".into(), false, car_connected, charge_type, true);
+    }
+    match gs_code {
+        Some(2) => ("2".into(), "充电中".into(), true, true, charge_type, false),
+        Some(1) | Some(3) => ("7".into(), "已插枪，未充电".into(), true, true, charge_type, false),
+        Some(0) if car_connected => ("7".into(), "已插枪，未充电".into(), true, true, charge_type, false),
+        Some(0) => ("0".into(), "空闲（未插枪）".into(), false, false, charge_type, false),
+        Some(other) if other > 0 => {
+            let code = other.to_string();
+            let text = state_names(&code).unwrap_or("未知状态").to_string();
+            (code, text, car_connected, car_connected, charge_type, false)
+        }
+        _ => ("0".into(), "空闲".into(), car_connected, car_connected, charge_type, false),
+    }
+}
+
+fn fetch_guns_state(cfg: &Config, gun: &str) -> Option<Value> {
+    let body = json!({ "gunCode": gun });
+    match api_request("POST", "/app/v1/res/gun/getGunsState", None, Some(body), Some(cfg)) {
+        Ok(resp) if is_ok(&resp) => resp.get("data").cloned().filter(|d| !d.is_null()),
+        _ => None,
+    }
+}
+
+fn pile_snapshot(st: &AppState, code: &str) -> Option<Value> {
+    lock(&st.piles)
+        .iter()
+        .find(|p| p.get("pileCode").and_then(|x| x.as_str()) == Some(code))
+        .cloned()
+}
+
+fn format_kwh_from_wh(v: &Value) -> String {
+    let n = v.as_f64().or_else(|| v.as_str().and_then(|s| s.trim().parse::<f64>().ok()));
+    match n {
+        Some(x) if x.is_finite() => format!("{:.3}", x / 1000.0),
+        _ => String::new(),
     }
 }
 
@@ -465,7 +651,44 @@ fn fetch_piles(st: &AppState) -> Vec<Value> {
                         }
                     };
                     let state = p.get("state").map(val_to_string).unwrap_or_default();
-                    piles.push(json!({ "pileCode": code, "name": name, "state": state }));
+                    let alarm_records: Vec<Value> = p
+                        .get("alarmRecords")
+                        .and_then(|x| x.as_array())
+                        .map(|arr| {
+                            arr.iter()
+                                .map(|a| {
+                                    let acode = a.get("alarmCode").map(val_to_string).unwrap_or_default();
+                                    let ainfo = a.get("alarmInfo").map(val_to_string).unwrap_or_default();
+                                    let aname = alarm_name(&acode);
+                                    json!({
+                                        "alarmCode": acode,
+                                        "alarmInfo": ainfo,
+                                        "alarmName": aname,
+                                        "alarmLevel": a.get("alarmLevel").map(val_to_string).unwrap_or_default(),
+                                        "alarmNum": a.get("alarmNum").map(val_to_string).unwrap_or_default(),
+                                        "alarmSource": a.get("alarmSource").map(val_to_string).unwrap_or_default(),
+                                        "alarmType": a.get("alarmType").map(val_to_string).unwrap_or_default(),
+                                        "createTime": a.get("createTime").map(val_to_string).unwrap_or_default(),
+                                        "deviceCode": a.get("deviceCode").map(val_to_string).unwrap_or_default(),
+                                    })
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    piles.push(json!({
+                        "pileCode": code,
+                        "name": name,
+                        "state": state,
+                        "pileNowVersion": p.get("pileNowVersion").cloned().unwrap_or(Value::Null),
+                        "supportAppoint": p.get("supportAppoint").cloned().unwrap_or(Value::Null),
+                        "power": p.get("power").map(val_to_string).unwrap_or_default(),
+                        "chargeElectricity": p.get("chargeElectricity").map(val_to_string).unwrap_or_default(),
+                        "chargeOrderNo": p.get("chargeOrderNo").map(val_to_string).unwrap_or_default(),
+                        "chargeTimeLength": p.get("chargeTimeLength").map(val_to_string).unwrap_or_default(),
+                        "totalElectricity": p.get("totalElectricity").map(val_to_string).unwrap_or_default(),
+                        "totalTime": p.get("totalTime").map(val_to_string).unwrap_or_default(),
+                        "alarmRecords": alarm_records,
+                    }));
                 }
             }
         }
@@ -490,6 +713,7 @@ fn fetch_piles(st: &AppState) -> Vec<Value> {
     piles
 }
 
+#[allow(unused_assignments, unused_mut)]
 fn query_status(st: &AppState) -> Value {
     let cfg = st.cfg_snap();
     if cfg.pile_code.is_empty() {
@@ -517,6 +741,7 @@ fn query_status(st: &AppState) -> Value {
         }
     }
     let gc = d.get("gunCode").map(val_to_string).unwrap_or_default();
+    let gun = if gc.is_empty() { gun_code_of(&cfg) } else { gc.clone() };
     if !gc.is_empty() {
         let mut c = lock(&st.cfg);
         if c.gun_code != gc {
@@ -525,18 +750,51 @@ fn query_status(st: &AppState) -> Value {
             st.save_cfg();
         }
     }
-    let state_text = match state_names(&state) {
-        Some(t) => t.to_string(),
-        None => {
-            if !message.is_empty() {
-                message.clone()
-            } else if !state.is_empty() {
-                format!("状态码 {}", state)
-            } else {
-                "未知".to_string()
+
+    // 与官方 APP 对齐：优先使用 getGunsState 的枪/车连接状态。
+    let gs_data = fetch_guns_state(&cfg, &gun);
+    let mut state_text = String::new();
+    let plugged;
+    let mut car_connected = false;
+    let mut gun_connected = false;
+    let mut charge_type = String::new();
+    let mut maintenance = false;
+    let mut gun_states_code = String::new();
+    let mut car_state_code = String::new();
+    let mut gun_connection_code = String::new();
+    let source;
+    if let Some(gs) = gs_data.as_ref() {
+        source = "getGunsState";
+        let (sc, stext, pl, cc, ct, mt) = settle_gun_state(gs);
+        state = sc;
+        state_text = stext;
+        plugged = pl;
+        car_connected = cc;
+        gun_connected = nested_code(gs, "gunConnectionState") == Some(1);
+        charge_type = ct;
+        maintenance = mt;
+        gun_states_code = nested_code(gs, "gunStates").map(|v| v.to_string()).unwrap_or_default();
+        car_state_code = nested_code(gs, "carConnectionState").map(|v| v.to_string()).unwrap_or_default();
+        gun_connection_code = nested_code(gs, "gunConnectionState").map(|v| v.to_string()).unwrap_or_default();
+    } else {
+        source = "getPersonalGunByPileCode";
+        state_text = match state_names(&state) {
+            Some(t) => t.to_string(),
+            None => {
+                if !message.is_empty() {
+                    message.clone()
+                } else if !state.is_empty() {
+                    format!("状态码 {}", state)
+                } else {
+                    "未知".to_string()
+                }
             }
-        }
-    };
+        };
+        plugged = matches!(state.as_str(), "2" | "5" | "6" | "7");
+        car_connected = plugged;
+        gun_connected = state != "0";
+    }
+
     let pile_name_raw = d.get("pileName").map(val_to_string).unwrap_or_default();
     let pile_name = if pile_name_raw.is_empty() {
         pile_name_of(st, &cfg.pile_code)
@@ -548,7 +806,16 @@ fn query_status(st: &AppState) -> Value {
         "state": state,
         "state_text": state_text,
         "message": message,
-        "gun_code": if gc.is_empty() { gun_code_of(&cfg) } else { gc },
+        "plugged": plugged,
+        "car_connected": car_connected,
+        "gun_connected": gun_connected,
+        "maintenance": maintenance,
+        "charge_type": charge_type,
+        "gun_states_code": gun_states_code,
+        "car_state_code": car_state_code,
+        "gun_connection_code": gun_connection_code,
+        "source": source,
+        "gun_code": if gun.is_empty() { gun_code_of(&cfg) } else { gun },
         "pile_name": pile_name,
         "raw": d,
         "ts": now_ts(),
@@ -564,6 +831,24 @@ fn do_start_once(st: &AppState) -> (bool, Option<String>, String) {
     }
     if cfg.pile_code.is_empty() {
         return (false, None, "尚未配置桩号".to_string());
+    }
+    // 启动前安全校验：未读取到插枪状态时不生成订单、不下发启动。
+    let st_now = query_status(st);
+    if st_now.get("ok").and_then(|x| x.as_bool()) != Some(true) {
+        let e = st_now.get("error").and_then(|x| x.as_str()).unwrap_or("查询桩状态失败");
+        let msg = format!("无法确认插枪状态，已取消启动：{}", e);
+        st.log("warn", msg.clone());
+        return (false, None, msg);
+    }
+    let cur_state = st_now.get("state").and_then(|x| x.as_str()).unwrap_or("");
+    if cur_state == "2" {
+        let order = find_active_order(st);
+        return (true, order, "充电桩已经在充电中".to_string());
+    }
+    if st_now.get("plugged").and_then(|x| x.as_bool()) != Some(true) {
+        let msg = "当前未检测到车辆插枪，已取消启动（未生成订单、未下发开启充电）".to_string();
+        st.log("warn", msg.clone());
+        return (false, None, msg);
     }
     let gun = gun_code_of(&cfg);
     // 官方 APP 的 auxSource 取值：默认 "12"（ACK_PACK_NULL），若站点 auxiliarySourceType.code == "2" 则用 "24"
@@ -639,9 +924,6 @@ fn do_start_once(st: &AppState) -> (bool, Option<String>, String) {
 
 fn find_active_order(st: &AppState) -> Option<String> {
     let cfg = st.cfg_snap();
-    if !cfg.active_order_no.is_empty() {
-        return Some(cfg.active_order_no);
-    }
     if !cfg.customer_id.is_empty() && !cfg.pile_code.is_empty() {
         let path = format!(
             "/app/v1/personal/pile/getPersonalPileOrder/charging/{}/{}",
@@ -668,6 +950,9 @@ fn find_active_order(st: &AppState) -> Option<String> {
                 }
             }
         }
+    }
+    if !cfg.active_order_no.is_empty() {
+        return Some(cfg.active_order_no);
     }
     None
 }
@@ -789,15 +1074,27 @@ fn scheduler_loop(st: Arc<AppState>, stop: Arc<AtomicBool>, params: ScheduleCfg,
         let deadline = Instant::now() + Duration::from_secs(retry_seconds);
         let mut attempt: u32 = 0;
         let mut ok = false;
-        while !stop_requested(&stop) && Instant::now() <= deadline {
-            attempt += 1;
-            let (succ, _order, msg) = do_start_once(&st);
-            if succ {
-                ok = true;
-                break;
+        if let Some(appt) = current_official_appointment(&st) {
+            st.log(
+                "warn",
+                format!(
+                    "⏭ 检测到官方预约正在生效（{}），本次跳过控制台自动点击，由官方预约接管充电",
+                    appointment_desc(&appt)
+                ),
+            );
+            ok = true;
+            attempt = 1;
+        } else {
+            while !stop_requested(&stop) && Instant::now() <= deadline {
+                attempt += 1;
+                let (succ, _order, msg) = do_start_once(&st);
+                if succ {
+                    ok = true;
+                    break;
+                }
+                st.log("warn", format!("第 {} 次未成功：{}，{} 秒后重试", attempt, msg, interval));
+                sleep_stop(&stop, Duration::from_secs(interval));
             }
-            st.log("warn", format!("第 {} 次未成功：{}，{} 秒后重试", attempt, msg, interval));
-            sleep_stop(&stop, Duration::from_secs(interval));
         }
         if stop_requested(&stop) {
             break;
@@ -855,7 +1152,7 @@ fn restart_scheduler(st: &Arc<AppState>) {
 }
 
 // ----------------------------------------------------------------------------
-// 开机自启（Windows 注册表，HKCU\\...\\Run）
+// 开机自启（Windows 注册表，HKCU\...\Run）
 // ----------------------------------------------------------------------------
 #[cfg(windows)]
 fn autorun_get() -> Option<bool> {
@@ -1236,7 +1533,464 @@ fn handle_charge_records(st: &AppState, body: &Value) -> Value {
     }
 }
 
-fn handle_start(st: &AppState) -> Value {
+fn handle_diagnostics(st: &AppState) -> Value {
+    let cfg = st.cfg_snap();
+    if cfg.access_token.is_empty() {
+        return json!({ "ok": false, "error": "请先登录" });
+    }
+    if cfg.pile_code.is_empty() {
+        return json!({ "ok": false, "error": "尚未选择家充桩" });
+    }
+    if let Err(e) = ensure_customer_id(st) {
+        return json!({ "ok": false, "error": e });
+    }
+    // 刷新一次家充桩列表，拿到最新固件版本、支撑预约与告警记录。
+    fetch_piles(st);
+    let pile = pile_snapshot(st, &cfg.pile_code).unwrap_or_else(|| json!({}));
+    let current_ver = pile.get("pileNowVersion").cloned().unwrap_or(Value::Null);
+    let current_int = json_code(Some(&current_ver));
+
+    let plan_path = format!("/app/v1/personal/pile/planAndConfig/{}", cfg.pile_code);
+    let (plan_data, plan_error) = match api_request("GET", &plan_path, None, None, Some(&cfg)) {
+        Ok(resp) if is_ok(&resp) => (resp.get("data").cloned().unwrap_or(Value::Null), String::new()),
+        Ok(resp) => (Value::Null, resp_msg(&resp, "读取官方预约失败")),
+        Err(e) => (Value::Null, format!("读取官方预约异常：{}", e)),
+    };
+    let (firmware_data, firmware_error) = match api_request(
+        "GET",
+        "/app/v1/personal/pile/version/publishing",
+        None,
+        None,
+        Some(&cfg),
+    ) {
+        Ok(resp) if is_ok(&resp) => (resp.get("data").cloned().unwrap_or(Value::Null), String::new()),
+        Ok(resp) => (Value::Null, resp_msg(&resp, "读取官方固件信息失败")),
+        Err(e) => (Value::Null, format!("读取官方固件信息异常：{}", e)),
+    };
+    let latest_ver = firmware_data
+        .get("versionNumber")
+        .map(val_to_string)
+        .unwrap_or_default();
+    let mut firmware = json!({
+        "current": current_ver,
+        "latest": firmware_data,
+        "latest_version": latest_ver,
+        "current_supports_timed_wake": current_int.map(|v| v >= 34).unwrap_or(false),
+        "error": firmware_error,
+    });
+    if latest_ver.is_empty() {
+        if let Some(obj) = firmware.as_object_mut() {
+            obj.insert("latest".into(), Value::Null);
+        }
+    }
+    let alarms = pile.get("alarmRecords").cloned().unwrap_or_else(|| json!([]));
+    json!({
+        "ok": true,
+        "pile": pile,
+        "plan": plan_data,
+        "plan_error": plan_error,
+        "firmware": firmware,
+        "alarms": alarms,
+        "ts": now_ts(),
+    })
+}
+
+fn handle_telemetry(st: &AppState) -> Value {
+    let cfg = st.cfg_snap();
+    if cfg.access_token.is_empty() {
+        return json!({ "ok": false, "error": "请先登录" });
+    }
+    if cfg.pile_code.is_empty() {
+        return json!({ "ok": false, "error": "尚未选择家充桩" });
+    }
+    let customer_id = match ensure_customer_id(st) {
+        Ok(v) => v,
+        Err(e) => return json!({ "ok": false, "error": e }),
+    };
+    let mut order_no = String::new();
+    let path = format!(
+        "/app/v1/personal/pile/getPersonalPileOrder/charging/{}/{}",
+        customer_id, cfg.pile_code
+    );
+    if let Ok(resp) = api_request("GET", &path, None, None, Some(&cfg)) {
+        if is_ok(&resp) {
+            if let Some(d) = resp.get("data") {
+                if let Some(obj) = d.as_object() {
+                    for k in ["chargeOrderNo", "orderNo"] {
+                        let v = obj.get(k).map(val_to_string).unwrap_or_default();
+                        if !v.is_empty() && v != "null" {
+                            order_no = v;
+                            break;
+                        }
+                    }
+                } else {
+                    let v = val_to_string(d);
+                    if !v.is_empty() && v != "null" {
+                        order_no = v;
+                    }
+                }
+            }
+        }
+    }
+    if order_no.is_empty() && !cfg.active_order_no.is_empty() {
+        order_no = cfg.active_order_no.clone();
+    }
+    if order_no.is_empty() {
+        return json!({
+            "ok": true,
+            "charging": false,
+            "order_no": "",
+            "message": "当前没有充电中的订单",
+            "ts": now_ts(),
+        });
+    }
+    let path2 = format!("/app/v1/personal/pile/getChargingOrder/{}", order_no);
+    let resp2 = match api_request("GET", &path2, None, None, Some(&cfg)) {
+        Ok(v) => v,
+        Err(e) => return json!({ "ok": false, "error": format!("读取实时充电数据异常：{}", e) }),
+    };
+    if !is_ok(&resp2) {
+        return json!({ "ok": false, "error": resp_msg(&resp2, "读取实时充电数据失败") });
+    }
+    let d = resp2.get("data").cloned().unwrap_or_else(|| json!({}));
+    let st_code = nested_code(&d, "state").map(|v| v.to_string()).unwrap_or_default();
+    let st_msg = d
+        .get("state")
+        .and_then(|x| x.get("message"))
+        .map(val_to_string)
+        .unwrap_or_default();
+    let elec_raw = d.get("chargeElectricity").map(val_to_string).unwrap_or_default();
+    let total_wh = d.get("chargeTotalElectricity").cloned().unwrap_or(Value::Null);
+    let electricity_kwh = if !elec_raw.trim().is_empty() && elec_raw != "0" {
+        elec_raw.trim().to_string()
+    } else {
+        format_kwh_from_wh(&total_wh)
+    };
+    let charge_type_msg = d
+        .get("chargeType")
+        .and_then(|x| x.get("message"))
+        .map(val_to_string)
+        .unwrap_or_default();
+    let soc = d.get("soc").map(val_to_string).unwrap_or_default();
+    let power = d.get("power").map(val_to_string).unwrap_or_default();
+    let fee = d
+        .get("fee")
+        .map(val_to_string)
+        .or_else(|| d.get("electricityFee").map(val_to_string))
+        .unwrap_or_default();
+    let charging = st_code == "2";
+    json!({
+        "ok": true,
+        "charging": charging,
+        "order_no": order_no,
+        "power": power,
+        "electricity": electricity_kwh,
+        "charge_total_wh": total_wh,
+        "charge_beg_time": d.get("chargeBegTime").map(val_to_string).unwrap_or_default(),
+        "time_length": d.get("chargeTimeLength").cloned().unwrap_or(Value::Null),
+        "state": st_code,
+        "state_text": if st_msg.is_empty() { "充电中".to_string() } else { st_msg },
+        "soc": soc,
+        "gun_code": d.get("gunCode").map(val_to_string).unwrap_or_default(),
+        "charge_type": charge_type_msg,
+        "fee": fee,
+        "raw": d,
+        "ts": now_ts(),
+    })
+}
+
+fn handle_rename_pile(st: &AppState, body: &Value) -> Value {
+    let cfg = st.cfg_snap();
+    if cfg.access_token.is_empty() {
+        return json!({ "ok": false, "error": "请先登录" });
+    }
+    if cfg.pile_code.is_empty() {
+        return json!({ "ok": false, "error": "尚未选择家充桩" });
+    }
+    let name = body_str(body, "name");
+    if name.is_empty() {
+        return json!({ "ok": false, "error": "请输入充电桩名称" });
+    }
+    if name.chars().count() > 30 {
+        return json!({ "ok": false, "error": "充电桩名称不能超过 30 个字" });
+    }
+    let customer_id = match ensure_customer_id(st) {
+        Ok(v) => v,
+        Err(e) => return json!({ "ok": false, "error": e }),
+    };
+    let payload = json!({
+        "pileName": name,
+        "pileCode": cfg.pile_code,
+        "customerId": customer_id,
+        "fastUse": "N",
+        "bluetoothName": Value::Null,
+        "bluetoothAddress": Value::Null,
+        "apn": Value::Null,
+        "serviceIp": Value::Null,
+        "port": Value::Null,
+        "electricity": Value::Null,
+    });
+    match api_request(
+        "POST",
+        "/app/v1/personal/pile/savePersonalPileConfig",
+        None,
+        Some(payload),
+        Some(&cfg),
+    ) {
+        Ok(resp) if is_ok(&resp) => {
+            fetch_piles(st);
+            // 即使列表刷新失败，也先把本地缓存与状态里的桩名同步为新名称
+            {
+                let mut ps = lock(&st.piles);
+                for p in ps.iter_mut() {
+                    if p.get("pileCode").and_then(|x| x.as_str()) == Some(cfg.pile_code.as_str()) {
+                        if let Some(obj) = p.as_object_mut() {
+                            obj.insert("name".into(), Value::String(name.clone()));
+                        }
+                    }
+                }
+            }
+            {
+                let mut ls = lock(&st.last_status);
+                if let Some(v) = ls.as_mut() {
+                    if let Some(obj) = v.as_object_mut() {
+                        obj.insert("pile_name".into(), Value::String(name.clone()));
+                    }
+                }
+            }
+            st.log("success", format!("已将家充桩名称改为：{}", name));
+            json!({ "ok": true, "message": "充电桩名称已更新", "state": build_state(st) })
+        }
+        Ok(resp) => json!({ "ok": false, "error": resp_msg(&resp, "修改充电桩名称失败") }),
+        Err(e) => json!({ "ok": false, "error": format!("修改充电桩名称异常：{}", e) }),
+    }
+}
+
+fn white_list_fetch(st: &AppState, cfg: &Config, customer_id: &str) -> Result<Vec<Value>, String> {
+    let body = json!({ "pileCode": cfg.pile_code, "customerId": customer_id });
+    let resp = api_request(
+        "POST",
+        "/app/v1/personal/pile/whiteList",
+        None,
+        Some(body),
+        Some(cfg),
+    )?;
+    if !is_ok(&resp) {
+        return Err(resp_msg(&resp, "读取白名单失败"));
+    }
+    let arr = match resp.get("data") {
+        Some(Value::Array(a)) => a.clone(),
+        Some(Value::Object(o)) => o
+            .get("list")
+            .and_then(|x| x.as_array())
+            .cloned()
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    let out = arr
+        .into_iter()
+        .map(|item| {
+            let item_cid = item.get("customerId").map(val_to_string).unwrap_or_default();
+            let is_self = item_cid == customer_id;
+            let rel = item.get("relation").map(val_to_string).unwrap_or_default();
+            let rel_text = match rel.as_str() {
+                "family" => "家庭",
+                "kinsfolk" => "亲属",
+                "friend" => "朋友",
+                "other" => "其他",
+                _ => "",
+            };
+            let id = item.get("id").map(val_to_string).unwrap_or_default();
+            let customer_name = item.get("customerName").map(val_to_string).unwrap_or_default();
+            let phone = item.get("phone").map(val_to_string).unwrap_or_default();
+            let mut obj = match item {
+                Value::Object(map) => map,
+                other => {
+                    let mut m = serde_json::Map::new();
+                    m.insert("raw".into(), other);
+                    m
+                }
+            };
+            obj.insert("is_self".into(), Value::Bool(is_self));
+            obj.insert("relation_text".into(), Value::String(rel_text.to_string()));
+            obj.insert("id".into(), Value::String(id));
+            obj.insert("customerId".into(), Value::String(item_cid));
+            obj.insert("customerName".into(), Value::String(customer_name));
+            obj.insert("phone".into(), Value::String(phone));
+            Value::Object(obj)
+        })
+        .collect();
+    let _ = st;
+    Ok(out)
+}
+
+fn valid_white_relation(rel: &str) -> bool {
+    matches!(rel, "family" | "kinsfolk" | "friend" | "other")
+}
+
+fn white_list_precheck(st: &AppState) -> Result<(Config, String), Value> {
+    let cfg = st.cfg_snap();
+    if cfg.access_token.is_empty() {
+        return Err(json!({ "ok": false, "error": "请先登录" }));
+    }
+    if cfg.pile_code.is_empty() {
+        return Err(json!({ "ok": false, "error": "尚未选择家充桩" }));
+    }
+    let cid = ensure_customer_id(st).map_err(|e| json!({ "ok": false, "error": e }))?;
+    Ok((cfg, cid))
+}
+
+fn handle_white_list(st: &AppState) -> Value {
+    let (cfg, cid) = match white_list_precheck(st) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    match white_list_fetch(st, &cfg, &cid) {
+        Ok(list) => json!({ "ok": true, "list": list }),
+        Err(e) => json!({ "ok": false, "error": e }),
+    }
+}
+
+fn handle_white_add(st: &AppState, body: &Value) -> Value {
+    let (cfg, cid) = match white_list_precheck(st) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let name = body_str(body, "name");
+    let phone = body_str(body, "phone");
+    let relation = body_str(body, "relation");
+    if name.is_empty() {
+        return json!({ "ok": false, "error": "请输入授权人姓名" });
+    }
+    if name.chars().count() > 20 {
+        return json!({ "ok": false, "error": "姓名不能超过 20 个字" });
+    }
+    if !is_valid_phone(&phone) {
+        return json!({ "ok": false, "error": "请输入 11 位手机号" });
+    }
+    if !valid_white_relation(&relation) {
+        return json!({ "ok": false, "error": "请选择与车主的关系" });
+    }
+    let payload = json!({
+        "customerPiles": [{
+            "customerId": cid,
+            "pileCode": cfg.pile_code,
+            "phone": phone,
+            "relation": relation,
+            "customerName": name,
+        }]
+    });
+    match api_request(
+        "POST",
+        "/app/v1/personal/pile/addWhiteList",
+        None,
+        Some(payload),
+        Some(&cfg),
+    ) {
+        Ok(resp) if is_ok(&resp) => {
+            st.log("success", format!("已添加白名单授权人：{}", name));
+            let list = white_list_fetch(st, &cfg, &cid).unwrap_or_default();
+            json!({ "ok": true, "message": "已添加到白名单", "list": list })
+        }
+        Ok(resp) => json!({ "ok": false, "error": resp_msg(&resp, "添加白名单失败") }),
+        Err(e) => json!({ "ok": false, "error": format!("添加白名单异常：{}", e) }),
+    }
+}
+
+fn handle_white_update(st: &AppState, body: &Value) -> Value {
+    let (cfg, cid) = match white_list_precheck(st) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let id = body_str(body, "id");
+    let name = body_str(body, "name");
+    let phone = body_str(body, "phone");
+    let relation = body_str(body, "relation");
+    if id.is_empty() {
+        return json!({ "ok": false, "error": "缺少白名单记录 ID" });
+    }
+    if name.is_empty() || name.chars().count() > 20 {
+        return json!({ "ok": false, "error": "请输入 1–20 个字的姓名" });
+    }
+    if !is_valid_phone(&phone) {
+        return json!({ "ok": false, "error": "请输入 11 位手机号" });
+    }
+    if !valid_white_relation(&relation) {
+        return json!({ "ok": false, "error": "请选择与车主的关系" });
+    }
+    match white_list_fetch(st, &cfg, &cid) {
+        Ok(list) => {
+            if let Some(item) = list.iter().find(|x| x.get("id").map(val_to_string).as_deref() == Some(id.as_str())) {
+                if item.get("customerId").map(val_to_string).as_deref() == Some(cid.as_str()) {
+                    return json!({ "ok": false, "error": "本人不可以编辑和删除" });
+                }
+            }
+        }
+        Err(e) => return json!({ "ok": false, "error": e }),
+    }
+    let payload = json!({
+        "id": id,
+        "customerId": cid,
+        "pileCode": cfg.pile_code,
+        "phone": phone,
+        "customerName": name,
+        "relation": relation,
+    });
+    match api_request(
+        "POST",
+        "/app/v1/personal/pile/updateWhiteList",
+        None,
+        Some(payload),
+        Some(&cfg),
+    ) {
+        Ok(resp) if is_ok(&resp) => {
+            st.log("success", format!("已更新白名单授权人：{}", name));
+            let list = white_list_fetch(st, &cfg, &cid).unwrap_or_default();
+            json!({ "ok": true, "message": "白名单已更新", "list": list })
+        }
+        Ok(resp) => json!({ "ok": false, "error": resp_msg(&resp, "更新白名单失败") }),
+        Err(e) => json!({ "ok": false, "error": format!("更新白名单异常：{}", e) }),
+    }
+}
+
+fn handle_white_delete(st: &AppState, body: &Value) -> Value {
+    let (cfg, cid) = match white_list_precheck(st) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let id = body_str(body, "id");
+    if id.is_empty() {
+        return json!({ "ok": false, "error": "缺少白名单记录 ID" });
+    }
+    match white_list_fetch(st, &cfg, &cid) {
+        Ok(list) => {
+            if let Some(item) = list.iter().find(|x| x.get("id").map(val_to_string).as_deref() == Some(id.as_str())) {
+                if item.get("customerId").map(val_to_string).as_deref() == Some(cid.as_str()) {
+                    return json!({ "ok": false, "error": "本人不可以编辑和删除" });
+                }
+            }
+        }
+        Err(e) => return json!({ "ok": false, "error": e }),
+    }
+    let payload = json!({ "id": id, "customerId": cid });
+    match api_request(
+        "POST",
+        "/app/v1/personal/pile/deleteWhiteList",
+        None,
+        Some(payload),
+        Some(&cfg),
+    ) {
+        Ok(resp) if is_ok(&resp) => {
+            st.log("success", "已删除白名单授权人");
+            let list = white_list_fetch(st, &cfg, &cid).unwrap_or_default();
+            json!({ "ok": true, "message": "已删除白名单授权人", "list": list })
+        }
+        Ok(resp) => json!({ "ok": false, "error": resp_msg(&resp, "删除白名单失败") }),
+        Err(e) => json!({ "ok": false, "error": format!("删除白名单异常：{}", e) }),
+    }
+}
+
+fn handle_start(st: &AppState, body: &Value) -> Value {
     if st.cfg_snap().access_token.is_empty() {
         return json!({ "ok": false, "error": "请先登录" });
     }
@@ -1244,6 +1998,18 @@ fn handle_start(st: &AppState) -> Value {
     if status.get("ok").and_then(|x| x.as_bool()) == Some(true) {
         if status.get("state").and_then(|x| x.as_str()) == Some("2") {
             return json!({ "ok": true, "already": true, "message": "充电桩已经在充电中", "status": status });
+        }
+    }
+    let force = body.get("force").and_then(|x| x.as_bool()).unwrap_or(false);
+    if !force {
+        if let Some(appt) = current_official_appointment(st) {
+            let desc = appointment_desc(&appt);
+            return json!({
+                "ok": false,
+                "conflict": true,
+                "error": format!("检测到官方预约正在生效（{}）。为避免重复启动，本次未下发；如仍要手动启动，请确认后重试。", desc),
+                "appointment": appt,
+            });
         }
     }
     let (ok, order_no, msg) = do_start_once(st);
@@ -1378,7 +2144,14 @@ fn handle_request(mut req: Request, st: Arc<AppState>) {
         "/api/status" => query_status(&st),
         "/api/charge_data" => handle_charge_data(&st, &body),
         "/api/charge_records" => handle_charge_records(&st, &body),
-        "/api/start" => handle_start(&st),
+        "/api/diagnostics" => handle_diagnostics(&st),
+        "/api/telemetry" => handle_telemetry(&st),
+        "/api/rename_pile" => handle_rename_pile(&st, &body),
+        "/api/white_list/list" => handle_white_list(&st),
+        "/api/white_list/add" => handle_white_add(&st, &body),
+        "/api/white_list/update" => handle_white_update(&st, &body),
+        "/api/white_list/delete" => handle_white_delete(&st, &body),
+        "/api/start" => handle_start(&st, &body),
         "/api/stop" => handle_stop(&st),
         "/api/schedule" => handle_schedule(&st, &body),
         "/api/autorun" => handle_autorun(&st, &body),
