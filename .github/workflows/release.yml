@@ -1,0 +1,66 @@
+name: build-release
+
+on:
+  push:
+    tags:
+      - 'v*'
+    branches:
+      - main
+    paths:
+      - '.github/workflows/release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows-exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Windows exe
+        run: |
+          cd rust-runbao
+          cargo build --release
+      - name: Prepare artifact
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item rust-runbao\target\release\runbao-console.exe "dist\润宝快充控制台.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runbao-windows-exe
+          path: dist/润宝快充控制台.exe
+
+  fnos-fpk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build fnOS fpk
+        run: bash fnos-fpk/build_fpk.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runbao-fnos-fpk
+          path: fnos-fpk/润宝快充控制台-fnos-x86_64-1.1.0.fpk
+
+  release:
+    needs: [windows-exe, fnos-fpk]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -e
+          ls -lh dist
+          TAG="v1.1.0"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --title "润宝快充控制台 v1.1.0" --notes $'## 润宝快充控制台 v1.1.0\n\n- Windows 无头版：`润宝快充控制台.exe`，双击运行后自动打开 http://127.0.0.1:8765/\n- 飞牛 fnOS 版：`润宝快充控制台-fnos-x86_64-1.1.0.fpk`\n- 新增定时启动、充电数据与历史充电记录、手机 H5 适配\n\n许可证：AGPL-3.0'
+          fi
