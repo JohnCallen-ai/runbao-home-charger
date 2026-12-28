@@ -16,6 +16,7 @@ permissions:
 jobs:
   windows-exe:
     runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Build Windows exe
@@ -34,6 +35,7 @@ jobs:
 
   fnos-fpk:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Build fnOS fpk
@@ -49,6 +51,7 @@ jobs:
   release:
     needs: [windows-exe, fnos-fpk]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/download-artifact@v4
         with:

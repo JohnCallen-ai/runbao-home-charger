@@ -10,7 +10,7 @@ FNPACK="$ROOT/tools/fnpack"
 if [ ! -x "$FNPACK" ]; then
   echo ">> 下载 fnpack 1.2.1..."
   mkdir -p "$ROOT/tools"
-  curl -fsSL -o "$FNPACK" "https://static2.fnnas.com/fnpack/fnpack-1.2.1-linux-amd64"
+  curl -fsSL --retry 6 --retry-delay 3 --retry-all-errors -o "$FNPACK" "https://static2.fnnas.com/fnpack/fnpack-1.2.1-linux-amd64"
   chmod +x "$FNPACK"
 fi
 
@@ -19,7 +19,7 @@ fetch_icon() {
   if [ ! -s "$dest" ]; then
     echo ">> 下载图标 $(basename "$dest")..."
     mkdir -p "$(dirname "$dest")"
-    curl -fsSL -o "$dest" "$url"
+    curl -fsSL --retry 6 --retry-delay 3 --retry-all-errors -o "$dest" "$url"
   fi
 }
 fetch_icon "$APP/ICON.PNG" "https://aka.doubaocdn.com/s/XGwVeQApxL"
