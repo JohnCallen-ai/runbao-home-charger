@@ -1,0 +1,15 @@
+appname               = runbao-home-charger
+version               = 1.1.0
+display_name          = 润宝快充控制台
+desc                  = 家庭充电桩远程控制台：支持立即启动、定时启动、充电数据与历史充电记录查询，已适配手机 H5。<br>默认监听 8765 端口，仅限家中局域网使用，请勿直接映射到公网。
+platform              = x86
+source                = thirdparty
+maintainer            = rush
+distributor           = rush
+os_min_version        = 0.9.0
+desktop_uidir         = ui
+desktop_applaunchname = runbao-home-charger.main
+service_port          = 8765
+checkport             = true
+ctl_stop              = true
+changelog             = 首个飞牛 NAS 版本：支持 NAS 后台常驻、手机端 H5 适配与应用中心启停管理

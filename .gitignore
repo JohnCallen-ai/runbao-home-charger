@@ -1,0 +1,20 @@
+# Rust build output
+target/
+
+# 构建工具二进制（由 build_fpk.sh 自动下载）
+fnos-fpk/tools/fnpack
+
+# 打包产物
+*.fpk
+fnos-fpk/assets/icon_src.png
+fnos-fpk/assets/icon_512.png
+
+# 本地运行配置与日志（含账号令牌，绝对不要提交）
+runbao_web_config.json
+runbao.log
+service.log
+*.tmp
+
+# 旧版 Python 原型
+*.pyc
+__pycache__/
