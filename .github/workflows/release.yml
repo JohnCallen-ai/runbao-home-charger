@@ -26,22 +26,25 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item rust-runbao\target\release\runbao-console.exe "dist\润宝快充控制台.exe"
+          Copy-Item rust-runbao\target\release\runbao-console.exe dist\runbao-console-windows-x64-1.1.0.exe
       - uses: actions/upload-artifact@v4
         with:
           name: runbao-windows-exe
-          path: dist/润宝快充控制台.exe
+          path: dist/runbao-console-windows-x64-1.1.0.exe
 
   fnos-fpk:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Build fnOS fpk
-        run: bash fnos-fpk/build_fpk.sh
+        run: |
+          bash fnos-fpk/build_fpk.sh
+          mkdir -p dist
+          cp "fnos-fpk/润宝快充控制台-fnos-x86_64-1.1.0.fpk" dist/runbao-home-charger-fnos-x86_64-1.1.0.fpk
       - uses: actions/upload-artifact@v4
         with:
           name: runbao-fnos-fpk
-          path: fnos-fpk/润宝快充控制台-fnos-x86_64-1.1.0.fpk
+          path: dist/runbao-home-charger-fnos-x86_64-1.1.0.fpk
 
   release:
     needs: [windows-exe, fnos-fpk]
@@ -60,7 +63,9 @@ jobs:
           ls -lh dist
           TAG="v1.1.0"
           if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release delete-asset "$TAG" --yes -- "default.exe" >/dev/null 2>&1 || true
+            gh release delete-asset "$TAG" --yes -- "-fnos-x86_64-1.1.0.fpk" >/dev/null 2>&1 || true
             gh release upload "$TAG" dist/* --clobber
           else
-            gh release create "$TAG" dist/* --title "润宝快充控制台 v1.1.0" --notes $'## 润宝快充控制台 v1.1.0\n\n- Windows 无头版：`润宝快充控制台.exe`，双击运行后自动打开 http://127.0.0.1:8765/\n- 飞牛 fnOS 版：`润宝快充控制台-fnos-x86_64-1.1.0.fpk`\n- 新增定时启动、充电数据与历史充电记录、手机 H5 适配\n\n许可证：AGPL-3.0'
+            gh release create "$TAG" dist/* --title "润宝快充控制台 v1.1.0" --notes $'## 润宝快充控制台 v1.1.0\n\n- Windows 无头版：`runbao-console-windows-x64-1.1.0.exe`，双击运行后自动打开 http://127.0.0.1:8765/\n- 飞牛 fnOS 版：`runbao-home-charger-fnos-x86_64-1.1.0.fpk`\n- 新增定时启动、充电数据与历史充电记录、手机 H5 适配\n\n许可证：AGPL-3.0'
           fi
