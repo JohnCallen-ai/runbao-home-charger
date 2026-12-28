@@ -22,11 +22,10 @@ jobs:
         run: |
           curl -fsSL --retry 5 --retry-delay 3 -o /tmp/runbao_v120.tar.gz "https://aka.doubaocdn.com/s/46uM2OkqpV"
           tar -tzf /tmp/runbao_v120.tar.gz | head
-      - name: Apply bundle and remove sync workflow
+      - name: Apply bundle
         id: commit
         run: |
-          tar -xzf /tmp/runbao_v120.tar.gz -C .
-          rm -f .github/workflows/sync-v120.yml
+          tar --exclude='.github' --exclude='.github/*' -xzf /tmp/runbao_v120.tar.gz -C .
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
