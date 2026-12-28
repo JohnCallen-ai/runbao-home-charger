@@ -4,14 +4,13 @@ on:
   push:
     tags:
       - 'v*'
-    branches:
-      - main
-    paths:
-      - '.github/workflows/release.yml'
   workflow_dispatch:
 
 permissions:
   contents: write
+
+env:
+  APP_VERSION: "1.2.0"
 
 jobs:
   windows-exe:
@@ -27,11 +26,11 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item rust-runbao\target\release\runbao-console.exe dist\runbao-console-windows-x64-1.1.0.exe
+          Copy-Item "rust-runbao\target\release\runbao-console.exe" "dist\runbao-console-windows-x64-${{ env.APP_VERSION }}.exe"
       - uses: actions/upload-artifact@v4
         with:
           name: runbao-windows-exe
-          path: dist/runbao-console-windows-x64-1.1.0.exe
+          path: dist/runbao-console-windows-x64-${{ env.APP_VERSION }}.exe
 
   fnos-fpk:
     runs-on: ubuntu-latest
@@ -42,11 +41,11 @@ jobs:
         run: |
           bash fnos-fpk/build_fpk.sh
           mkdir -p dist
-          cp "fnos-fpk/润宝快充控制台-fnos-x86_64-1.1.0.fpk" dist/runbao-home-charger-fnos-x86_64-1.1.0.fpk
+          cp "fnos-fpk/润宝快充控制台-fnos-x86_64-${{ env.APP_VERSION }}.fpk" "dist/runbao-home-charger-fnos-x86_64-${{ env.APP_VERSION }}.fpk"
       - uses: actions/upload-artifact@v4
         with:
           name: runbao-fnos-fpk
-          path: dist/runbao-home-charger-fnos-x86_64-1.1.0.fpk
+          path: dist/runbao-home-charger-fnos-x86_64-${{ env.APP_VERSION }}.fpk
 
   release:
     needs: [windows-exe, fnos-fpk]
@@ -64,11 +63,9 @@ jobs:
         run: |
           set -e
           ls -lh dist
-          TAG="v1.1.0"
+          TAG="v${{ env.APP_VERSION }}"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release delete-asset "$TAG" --yes -- "default.exe" >/dev/null 2>&1 || true
-            gh release delete-asset "$TAG" --yes -- "-fnos-x86_64-1.1.0.fpk" >/dev/null 2>&1 || true
             gh release upload "$TAG" dist/* --clobber
           else
-            gh release create "$TAG" dist/* --title "润宝快充控制台 v1.1.0" --notes $'## 润宝快充控制台 v1.1.0\n\n- Windows 无头版：`runbao-console-windows-x64-1.1.0.exe`，双击运行后自动打开 http://127.0.0.1:8765/\n- 飞牛 fnOS 版：`runbao-home-charger-fnos-x86_64-1.1.0.fpk`\n- 新增定时启动、充电数据与历史充电记录、手机 H5 适配\n\n许可证：AGPL-3.0'
+            gh release create "$TAG" dist/* --title "润宝快充控制台 v${{ env.APP_VERSION }}" --notes $'## 润宝快充控制台 v1.2.0\n\n- Windows 无头版：`runbao-console-windows-x64-1.2.0.exe`，双击运行后自动打开 http://127.0.0.1:8765/\n- 飞牛 fnOS 版：`runbao-home-charger-fnos-x86_64-1.2.0.fpk`\n- 修正已充电量单位（Wh ÷ 1000 = 度）\n- 主题跟随系统，并支持跟随系统 / 浅色 / 深色三档切换\n- 新增官方家充桩授权白名单管理（列表 / 新增 / 编辑 / 删除）\n- 状态与官方 APP 同步：空闲但插枪显示“已插枪，未充电”\n- 新增实时充电遥测、故障告警明细、启动前插枪校验与官方预约冲突提示\n- 新增官方预约与固件只读诊断卡、充电记录分时电量与江西居民合表峰谷电价预估电费\n- 新增网页端修改家充桩名称\n\n许可证：AGPL-3.0'
           fi
