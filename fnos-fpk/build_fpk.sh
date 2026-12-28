@@ -29,6 +29,7 @@ fetch_icon "$APP/app/ui/images/icon_64.png" "https://aka.doubaocdn.com/s/S3EMszE
 
 cd "$PROJ/rust-runbao"
 cargo build --release
+mkdir -p "$APP/app/server"
 cp target/release/runbao-console "$APP/app/server/runbao-console"
 chmod 755 "$APP/app/server/runbao-console"
 
