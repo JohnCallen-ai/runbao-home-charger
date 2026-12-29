@@ -9,6 +9,7 @@ use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use chrono::{Local, TimeZone};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::HashSet;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const GW1_HOST: &str = "https://api-gw-toc.zeekrlife.com";
@@ -477,6 +478,16 @@ fn gw2_request(
     Ok(v)
 }
 
+fn scalar_field(v: &Value, keys: &[&str]) -> String {
+    let mut leaves = Vec::new();
+    flatten_leaves(v, "", &mut leaves);
+    find_alias(&leaves, keys, &[])
+        .map(val_str)
+        .unwrap_or_default()
+        .trim()
+        .to_string()
+}
+
 fn gw2_ecar_login(cfg: &mut ZeekrCfg, auth_code: &str) -> Result<(), String> {
     let payload = json!({ "authCode": auth_code });
     let v = gw2_request(
@@ -487,19 +498,22 @@ fn gw2_ecar_login(cfg: &mut ZeekrCfg, auth_code: &str) -> Result<(), String> {
         Some(&payload),
     )?;
     let data = v.get("data").cloned().unwrap_or(json!({}));
-    let access = data.get("accessToken").and_then(|x| x.as_str()).unwrap_or("");
+    let access = scalar_field(&data, &["accessToken"]);
     if access.is_empty() {
         return Err(format!("网关2登录失败：{}", msg_of(&v, "未返回 accessToken")));
     }
-    cfg.access_token = access.to_string();
-    if let Some(s) = data.get("userId").and_then(|x| x.as_str()) {
-        cfg.user_id = s.to_string();
+    cfg.access_token = access;
+    let uid = scalar_field(&data, &["userId", "uid"]);
+    if !uid.is_empty() {
+        cfg.user_id = uid;
     }
-    if let Some(s) = data.get("clientId").and_then(|x| x.as_str()) {
-        cfg.client_id = s.to_string();
+    let cid = scalar_field(&data, &["clientId"]);
+    if !cid.is_empty() {
+        cfg.client_id = cid;
     }
-    if let Some(s) = data.get("refreshToken").and_then(|x| x.as_str()) {
-        cfg.refresh_token = s.to_string();
+    let rt = scalar_field(&data, &["refreshToken"]);
+    if !rt.is_empty() {
+        cfg.refresh_token = rt;
     }
     Ok(())
 }
@@ -518,16 +532,20 @@ fn gw2_refresh(cfg: &mut ZeekrCfg) -> bool {
     ) {
         Ok(v) => {
             let data = v.get("data").cloned().unwrap_or(json!({}));
-            if let Some(access) = data.get("accessToken").and_then(|x| x.as_str()) {
-                cfg.access_token = access.to_string();
-                if let Some(s) = data.get("refreshToken").and_then(|x| x.as_str()) {
-                    cfg.refresh_token = s.to_string();
+            let access = scalar_field(&data, &["accessToken"]);
+            if !access.is_empty() {
+                cfg.access_token = access;
+                let rt = scalar_field(&data, &["refreshToken"]);
+                if !rt.is_empty() {
+                    cfg.refresh_token = rt;
                 }
-                if let Some(s) = data.get("userId").and_then(|x| x.as_str()) {
-                    cfg.user_id = s.to_string();
+                let uid = scalar_field(&data, &["userId", "uid"]);
+                if !uid.is_empty() {
+                    cfg.user_id = uid;
                 }
-                if let Some(s) = data.get("clientId").and_then(|x| x.as_str()) {
-                    cfg.client_id = s.to_string();
+                let cid = scalar_field(&data, &["clientId"]);
+                if !cid.is_empty() {
+                    cfg.client_id = cid;
                 }
                 return true;
             }
@@ -535,6 +553,21 @@ fn gw2_refresh(cfg: &mut ZeekrCfg) -> bool {
         }
         Err(_) => false,
     }
+}
+
+fn vehicle_entries(value: &Value) -> Vec<Value> {
+    let d = value.get("data").unwrap_or(value);
+    if let Some(a) = d.as_array() {
+        return a.clone();
+    }
+    if let Some(o) = d.as_object() {
+        for k in ["list", "vehicles", "vehicleList", "records", "items"] {
+            if let Some(a) = o.get(k).and_then(|x| x.as_array()) {
+                return a.clone();
+            }
+        }
+    }
+    Vec::new()
 }
 
 fn gw2_vehicle_list(cfg: &ZeekrCfg) -> Result<Vec<Value>, String> {
@@ -548,14 +581,10 @@ fn gw2_vehicle_list(cfg: &ZeekrCfg) -> Result<Vec<Value>, String> {
         ],
         None,
     )?;
-    let data = v.get("data").cloned().unwrap_or(json!({}));
-    let list = data
-        .get("list")
-        .or_else(|| data.get("vehicles"))
-        .and_then(|x| x.as_array())
-        .cloned()
-        .unwrap_or_default();
-    Ok(list)
+    if !is_ok(&v) {
+        return Err(format!("{}|{}", code_of(&v), msg_of(&v, "GW2 车辆列表失败")));
+    }
+    Ok(vehicle_entries(&v))
 }
 
 fn gw2_status(cfg: &ZeekrCfg, vin: &str) -> Result<Value, String> {
@@ -814,6 +843,88 @@ fn snc_refresh(cfg: &mut ZeekrCfg) -> bool {
     }
 }
 
+fn gw3_vehicle_list(cfg: &mut ZeekrCfg) -> Result<Vec<Value>, String> {
+    if cfg.gw3_access_token.is_empty() {
+        if let Err(e) = snc_login(cfg) {
+            if cfg.gw3_access_token.is_empty() {
+                return Err(format!("GW3 登录失败：{}", e));
+            }
+        }
+    }
+    let token = if !cfg.gw3_access_token.is_empty() {
+        cfg.gw3_access_token.clone()
+    } else {
+        cfg.jwt_token.clone()
+    };
+    if token.is_empty() {
+        return Err("缺少 GW3 令牌".into());
+    }
+    let v = gw3_request(
+        cfg,
+        "GET",
+        "/ms-app-bff/api/v3.0/veh/vehicle-list",
+        &[("needSharedCar", "true".into())],
+        None,
+        None,
+        Some(&token),
+    )?;
+    if !is_ok(&v) {
+        return Err(format!("{}|{}", code_of(&v), msg_of(&v, "GW3 车辆列表失败")));
+    }
+    Ok(vehicle_entries(&v))
+}
+
+fn discover_vehicle_list(cfg: &mut ZeekrCfg) -> (Vec<Value>, Vec<String>) {
+    let mut notes = Vec::new();
+    let mut entries: Vec<Value> = Vec::new();
+    match gw3_vehicle_list(cfg) {
+        Ok(v) => {
+            if v.is_empty() {
+                notes.push("GW3 列表为空".to_string());
+            } else {
+                entries = v;
+            }
+        }
+        Err(e) => notes.push(format!("GW3 {}", e)),
+    }
+    if entries.is_empty() {
+        match gw2_vehicle_list(cfg) {
+            Ok(v) => {
+                if v.is_empty() {
+                    let uid_state = if cfg.user_id.is_empty() { "userId=空" } else { "userId已取到" };
+                    notes.push(format!("GW2 列表为空（{}）", uid_state));
+                } else {
+                    entries = v;
+                }
+            }
+            Err(e) => notes.push(format!("GW2 {}", e)),
+        }
+    }
+    (entries, notes)
+}
+
+fn parse_vehicle_entries(entries: &[Value]) -> Vec<Value> {
+    let mut out = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    for entry in entries {
+        let (vin, name, model, series) = if let Some(s) = entry.as_str() {
+            (s.trim().to_string(), "我的极氪".to_string(), String::new(), String::new())
+        } else {
+            pick_vehicle(entry)
+        };
+        if vin.is_empty() || !seen.insert(vin.clone()) {
+            continue;
+        }
+        out.push(json!({
+            "vin": vin,
+            "name": name,
+            "model": model,
+            "series": series,
+        }));
+    }
+    out
+}
+
 fn gw3_status(cfg: &mut ZeekrCfg, vin: &str) -> Result<Value, String> {
     if cfg.gw3_access_token.is_empty() {
         let _ = snc_refresh(cfg);
@@ -1022,9 +1133,12 @@ fn model_label(series: &str, model: &str) -> String {
 }
 
 fn pick_vehicle(entry: &Value) -> (String, String, String, String) {
+    if let Some(s) = entry.as_str() {
+        return (clean_text(s), "我的极氪".to_string(), String::new(), String::new());
+    }
     let mut leaves = Vec::new();
     flatten_leaves(entry, "", &mut leaves);
-    let vin = find_alias(&leaves, &["vin", "vehicleIdentificationNumber"], &[])
+    let vin = find_alias(&leaves, &["vin", "vinNo", "vehicleVin", "vehicleIdentificationNumber"], &[])
         .map(val_str)
         .unwrap_or_default();
     let model = find_alias(&leaves, &["model", "modelName", "vehicleModel", "vehModel", "carType"], &[])
@@ -1251,23 +1365,11 @@ pub fn login(cfg: &mut ZeekrCfg, phone: &str, sms_code: &str) -> Result<Value, S
     // 3) GW2 ecar 会话
     gw2_ecar_login(cfg, &yikat)?;
 
-    // 4) 车辆列表
-    let list = gw2_vehicle_list(cfg)?;
-    let mut vehicles = Vec::new();
-    for entry in &list {
-        let (vin, name, model, series) = pick_vehicle(entry);
-        if vin.is_empty() {
-            continue;
-        }
-        vehicles.push(json!({
-            "vin": vin,
-            "name": name,
-            "model": model,
-            "series": series,
-        }));
-    }
+    // 4) 车辆列表：GW3（含分享车辆）优先，GW2 兜底
+    let (entries, notes) = discover_vehicle_list(cfg);
+    let vehicles = parse_vehicle_entries(&entries);
     if vehicles.is_empty() {
-        return Err("该极氪账号下没有可读取的车辆".into());
+        return Err(format!("该极氪账号下没有可读取的车辆（{}）", notes.join("；")));
     }
     if let Some(first) = vehicles.first() {
         cfg.vin = first["vin"].as_str().unwrap_or("").to_string();
@@ -1276,9 +1378,6 @@ pub fn login(cfg: &mut ZeekrCfg, phone: &str, sms_code: &str) -> Result<Value, S
         cfg.vehicle_series = first["series"].as_str().unwrap_or("").to_string();
     }
     cfg.bound_at = now_ts();
-
-    // 5) GW3 令牌（拿不到不影响只读车况，GW2 兜底）
-    let _ = snc_login(cfg);
 
     Ok(json!({
         "ok": true,
@@ -1300,20 +1399,16 @@ pub fn fetch_status(cfg: &mut ZeekrCfg) -> Result<Value, String> {
 
     if cfg.vin.is_empty() {
         let _ = gw2_refresh(cfg);
-        if let Ok(list) = gw2_vehicle_list(cfg) {
-            if let Some(first) = list.iter().find_map(|e| {
-                let (vin, name, model, series) = pick_vehicle(e);
-                if vin.is_empty() { None } else { Some((vin, name, model, series)) }
-            }) {
-                cfg.vin = first.0;
-                cfg.vehicle_name = first.1;
-                cfg.vehicle_model = first.2;
-                cfg.vehicle_series = first.3;
-            }
+        let (entries, notes) = discover_vehicle_list(cfg);
+        let vehicles = parse_vehicle_entries(&entries);
+        if let Some(first) = vehicles.first() {
+            cfg.vin = first["vin"].as_str().unwrap_or("").to_string();
+            cfg.vehicle_name = first["name"].as_str().unwrap_or("").to_string();
+            cfg.vehicle_model = first["model"].as_str().unwrap_or("").to_string();
+            cfg.vehicle_series = first["series"].as_str().unwrap_or("").to_string();
+        } else {
+            return Err(format!("账号下没有读取到车辆（{}）", notes.join("；")));
         }
-    }
-    if cfg.vin.is_empty() {
-        return Err("账号下没有读取到车辆".into());
     }
 
     let vin = cfg.vin.clone();
@@ -1351,6 +1446,33 @@ pub fn logout(cfg: &mut ZeekrCfg) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_numeric_gateway_ids() {
+        let data = json!({
+            "accessToken": "tok",
+            "userId": 403215671,
+            "clientId": 900123,
+            "refreshToken": "rt"
+        });
+        assert_eq!(scalar_field(&data, &["userId", "uid"]), "403215671");
+        assert_eq!(scalar_field(&data, &["clientId"]), "900123");
+        let textual = json!({"userId": " 403215671 ", "clientId": "cid"});
+        assert_eq!(scalar_field(&textual, &["userId", "uid"]), "403215671");
+        assert_eq!(scalar_field(&textual, &["clientId"]), "cid");
+    }
+
+    #[test]
+    fn extracts_vehicle_lists_across_shapes() {
+        let gw2 = json!({"code": "1000", "data": {"list": [{"vin": "LGW1"}, {"vin": "LGW2"}]}});
+        assert_eq!(vehicle_entries(&gw2).len(), 2);
+        let gw3 = json!({"code": "000000", "data": [{"vin": "LGW3"}]});
+        assert_eq!(vehicle_entries(&gw3).len(), 1);
+        let parsed = parse_vehicle_entries(&[json!("LSTRING"), json!({"vin": "LSTRING"}), json!({"vin": "LOBJ"})]);
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0]["vin"], "LSTRING");
+        assert_eq!(parsed[1]["vin"], "LOBJ");
+    }
 
     #[test]
     fn normalizes_real_shape_fixture() {

@@ -1,6 +1,6 @@
 [package]
 name = "runbao-console"
-version = "1.3.0"
+version = "1.3.1"
 edition = "2021"
 description = "润宝快充 · 家充桩网页控制台（无头本地服务）"
 

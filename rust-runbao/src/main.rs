@@ -17,7 +17,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tiny_http::{Header, Request, Response, Server};
 
 const APP_NAME: &str = "runbao-console";
-const VERSION: &str = "1.3.0";
+const VERSION: &str = "1.3.1";
 mod zeekr;
 const HOST: &str = "127.0.0.1";
 const DEFAULT_PORT: u16 = 8765;
