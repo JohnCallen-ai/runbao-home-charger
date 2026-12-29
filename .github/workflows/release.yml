@@ -10,7 +10,7 @@ permissions:
   contents: write
 
 env:
-  APP_VERSION: "1.3.1"
+  APP_VERSION: "1.3.2"
 
 jobs:
   windows-exe:
@@ -67,5 +67,5 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber
           else
-            gh release create "$TAG" dist/* --title "润宝快充控制台 v${{ env.APP_VERSION }}" --notes $'## 润宝快充控制台 v1.3.1\n\n- 修复极氪账号绑定提示“该账号下没有可读取的车辆”的问题：兼容官方返回的数字型 userId，接入 GW3 车辆列表（含分享车辆）并以 GW2 兜底\n- Windows 无头版：`runbao-console-windows-x64-1.3.1.exe`，双击运行后自动打开 http://127.0.0.1:8765/\n- 飞牛 fnOS 版：`runbao-home-charger-fnos-x86_64-1.3.1.fpk`\n- 保留 v1.3.0 全部功能：极氪车辆只读面板、实时电量/续航/里程/能耗与 360° 旋转车辆 UI，以及家充桩控制、定时、白名单、充电数据、峰谷电费与改桩名\n\n许可证：AGPL-3.0'
+            gh release create "$TAG" dist/* --title "润宝快充控制台 v${{ env.APP_VERSION }}" --notes $"## 润宝快充控制台 v1.3.2\n\n- 车辆展示改为极氪官方俯视渲染图（从官方 APK 提取）配合轻微立体视角，支持拖动倾斜查看\n- 车辆健康新增：四轮胎压/胎温与异常提醒、12V 电瓶、车门/车窗/后备箱/前机盖状态、距下次保养里程与天数\n- 修复未充电却被误判为“充电中”：以实际电流/功率为强证据，状态码按明确充电/空闲集合判断\n- 账号不抢登：检测到手机端接管后自动暂停车辆轮询并提示，手动点“重新连接”才恢复\n- 轮询自适应：车辆静止约 60 秒/充电或查看时约 20 秒；家充桩充电中 5 秒（复用订单号减少请求）、空闲 15→30→60 秒、后台暂停、定时前 2 分钟临时加速\n- Windows 无头版：`runbao-console-windows-x64-1.3.2.exe`，双击运行后自动打开 http://127.0.0.1:8765/\n- 飞牛 fnOS 版：`runbao-home-charger-fnos-x86_64-1.3.2.fpk`\n- 保留 v1.3.1 全部功能\n\n许可证：AGPL-3.0"
           fi
