@@ -1,6 +1,9 @@
 name: sync-v132
 
 on:
+  push:
+    paths:
+      - '.github/workflows/sync-v132.yml'
   workflow_dispatch:
 
 permissions:
