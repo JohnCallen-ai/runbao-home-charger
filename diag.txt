@@ -2,29 +2,21 @@ curl_exit=0
 --- stderr ---
 --- headers ---
 HTTP/2 302 
-server: Tengine
 content-type: application/json
 content-length: 2
 location: https://p6-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/407336ad967a4b1da843651224672b6f.gz?lk3s=8e244e95&rcl=20261229145645BA5B1BB1D1A824778368&rrcfp=cb23d0ed&x-expires=1799134059&x-signature=XAOw4NIwn%2BZoHEValcbHfSKqviA%3D
-date: Tue, 29 Dec 2026 07:29:34 GMT
-cache-control: public, max-age=604800
-x-tt-logid: 202612291529349D27A6BF353C516935CF
-server-timing: inner; dur=15,tt_agw; dur=5
-strict-transport-security: max-age=31536000; includeSubDomains
-x-tt-trace-host: 0139e965c7f388d572850204f57d19369a0da66121d09eee8f656c662e74ca39821fd64f9e58a8b99cb2f6217aff4cd88f0ee0d31e26ba2cede3f29d6173aa66647817c5b4f7142965d9490841de2f54714325e7bc40a51baf42ddd7858a09827e867d9185438d4f689d0f4273bff01e6c
-x-tt-trace-tag: id=03;cdn-cache=miss;type=dyn
-x-tt-trace-id: 00-2612291529349D27A6BF353C516935CF-4A772C5221CDC4D3-00
-x-tt-timestamp: 1798529374.578
-via: cache31.l2eo166-13[114,0], ens-cache2.us33[311,0]
-server-timing: cdn-cache;desc=MISS,edge;dur=197,origin;dur=114
-timing-allow-origin: *
-eagleid: a3b5f69617985293743602964e
-
+HTTP/2 200 
+content-type: application/gzip
+content-length: 287213
 --- file ---
--rw-r--r-- 1 runner runner 2 Dec 29 07:29 /tmp/runbao132.tar.gz
-/tmp/runbao132.tar.gz: JSON text data
+-rw-r--r-- 1 runner runner 287213 Dec 29 07:30 /tmp/runbao132.tar.gz
+/tmp/runbao132.tar.gz: gzip compressed data, from Unix, original size modulo 2^32 624640
 --- tar ---
-
-gzip: stdin: not in gzip format
-tar: Child returned status 1
-tar: Error is not recoverable: exiting now
+rust-runbao/src/zeekr.rs
+rust-runbao/src/main.rs
+rust-runbao/static/index.html
+rust-runbao/Cargo.toml
+rust-runbao/Cargo.lock
+fnos-fpk/runbao-home-charger/manifest
+fnos-fpk/README.md
+.github/workflows/release.yml
