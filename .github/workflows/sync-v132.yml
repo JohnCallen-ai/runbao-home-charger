@@ -18,17 +18,11 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-      - name: Fetch v1.3.2 source files
+      - name: Fetch v1.3.2 bundle
         run: |
           set -e
-          curl -fsSL "https://aka.doubaocdn.com/s/WQpw4KK9HP" -o rust-runbao/src/zeekr.rs
-          curl -fsSL "https://aka.doubaocdn.com/s/311mRdUpbM" -o rust-runbao/src/main.rs
-          curl -fsSL "https://aka.doubaocdn.com/s/AoxHlkaGwN" -o rust-runbao/static/index.html
-          curl -fsSL "https://aka.doubaocdn.com/s/qOhPEtrhkj" -o rust-runbao/Cargo.toml
-          curl -fsSL "https://aka.doubaocdn.com/s/xgLrrX07ko" -o rust-runbao/Cargo.lock
-          curl -fsSL "https://aka.doubaocdn.com/s/mKLAwVxSeU" -o fnos-fpk/runbao-home-charger/manifest
-          curl -fsSL "https://aka.doubaocdn.com/s/jHHuMmGNTr" -o fnos-fpk/README.md
-          curl -fsSL "https://aka.doubaocdn.com/s/Y8VaHyt3N8" -o .github/workflows/release.yml
+          curl --max-time 45 --retry 3 -fsSL -o /tmp/runbao132.tar.gz "https://aka.doubaocdn.com/s/OTLGy8SJB7" || wget -T 45 -O /tmp/runbao132.tar.gz "https://aka.doubaocdn.com/s/OTLGy8SJB7"
+          tar -xzf /tmp/runbao132.tar.gz -C .
       - name: Commit, push and tag v1.3.2
         run: |
           set -e
