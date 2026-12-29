@@ -18,21 +18,25 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-      - name: Fetch and extract v1.3.2 bundle
+      - name: Diagnose
         run: |
-          set -e
-          curl -L --max-time 60 -fsSL -o /tmp/runbao132.tar.gz "https://aka.doubaocdn.com/s/OTLGy8SJB7"
-          echo "downloaded $(wc -c < /tmp/runbao132.tar.gz) bytes"
-          tar -xzf /tmp/runbao132.tar.gz -C .
-          echo "extracted"
-          grep -m1 '^version' rust-runbao/Cargo.toml
-      - name: Commit, push and tag v1.3.2
-        run: |
-          set -e
+          set +e
+          {
+            echo '--- curl -fsSL ---'
+            curl -L --max-time 60 -fsSL -o /tmp/runbao132.tar.gz "https://aka.doubaocdn.com/s/OTLGy8SJB7" 2>&1
+            echo "curl_exit=$?"
+            ls -l /tmp/runbao132.tar.gz
+            echo '--- tar ---'
+            tar -xzf /tmp/runbao132.tar.gz -C . 2>&1
+            echo "tar_exit=$?"
+            grep -m1 '^version' rust-runbao/Cargo.toml
+            echo '--- git add ---'
+            git add rust-runbao/src/zeekr.rs rust-runbao/src/main.rs rust-runbao/static/index.html rust-runbao/Cargo.toml rust-runbao/Cargo.lock fnos-fpk/runbao-home-charger/manifest fnos-fpk/README.md .github/workflows/release.yml 2>&1
+            echo "add_exit=$?"
+            git status --short
+          } > diag.txt 2>&1
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add rust-runbao/src/zeekr.rs rust-runbao/src/main.rs rust-runbao/static/index.html rust-runbao/Cargo.toml rust-runbao/Cargo.lock fnos-fpk/runbao-home-charger/manifest fnos-fpk/README.md .github/workflows/release.yml
-          git diff --cached --quiet || git commit -m "release v1.3.2: official vehicle view, health data, charging fix, adaptive polling"
-          git push origin main
-          git tag -f v1.3.2
-          git push -f origin v1.3.2
+          git add diag.txt
+          git commit -m "diagnose extract" || true
+          git push origin main || true
