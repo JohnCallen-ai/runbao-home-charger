@@ -1,0 +1,24 @@
+name: trigger-release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/trigger-release.yml'
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch release workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh workflow run release.yml --ref main
+          sleep 3
+          gh run list --workflow=release.yml --limit 5
