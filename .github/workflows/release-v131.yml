@@ -1,0 +1,33 @@
+name: release-v131
+on:
+  push:
+    paths:
+      - '.github/workflows/release-v131.yml'
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Publish v1.3.1 release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -e
+          mkdir -p dist
+          curl -fsSL -o dist/runbao-console-windows-x64-1.3.1.exe "https://aka.doubaocdn.com/s/tx78sH7nwy"
+          curl -fsSL -o dist/runbao-home-charger-fnos-x86_64-1.3.1.fpk "https://aka.doubaocdn.com/s/EJcPL20vV7"
+          if gh release view v1.3.1 >/dev/null 2>&1; then
+            gh release upload v1.3.1 dist/* --clobber
+          else
+            gh release create v1.3.1 dist/* --title "润宝快充控制台 v1.3.1" --notes $'## 润宝快充控制台 v1.3.1\n\n- 修复极氪账号绑定提示“该账号下没有可读取的车辆”的问题：兼容官方返回的数字型 userId，接入 GW3 车辆列表（含分享车辆）并以 GW2 兜底\n- Windows 无头版：`runbao-console-windows-x64-1.3.1.exe`，双击运行后自动打开 http://127.0.0.1:8765/\n- 飞牛 fnOS 版：`runbao-home-charger-fnos-x86_64-1.3.1.fpk`\n- 保留 v1.3.0 全部功能：极氪车辆只读面板、实时电量/续航/里程/能耗与 360° 旋转车辆 UI，以及家充桩控制、定时、白名单、充电数据、峰谷电费与改桩名\n\n许可证：AGPL-3.0'
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm .github/workflows/release-v131.yml
+          git commit -m "chore: remove temporary release workflow"
+          git push origin main
