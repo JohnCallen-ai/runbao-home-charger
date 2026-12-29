@@ -10,7 +10,7 @@ permissions:
   contents: write
 
 env:
-  APP_VERSION: "1.2.0"
+  APP_VERSION: "1.3.0"
 
 jobs:
   windows-exe:
@@ -67,5 +67,5 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber
           else
-            gh release create "$TAG" dist/* --title "润宝快充控制台 v${{ env.APP_VERSION }}" --notes $'## 润宝快充控制台 v1.2.0\n\n- Windows 无头版：`runbao-console-windows-x64-1.2.0.exe`，双击运行后自动打开 http://127.0.0.1:8765/\n- 飞牛 fnOS 版：`runbao-home-charger-fnos-x86_64-1.2.0.fpk`\n- 修正已充电量单位（Wh ÷ 1000 = 度）\n- 主题跟随系统，并支持跟随系统 / 浅色 / 深色三档切换\n- 新增官方家充桩授权白名单管理（列表 / 新增 / 编辑 / 删除）\n- 状态与官方 APP 同步：空闲但插枪显示“已插枪，未充电”\n- 新增实时充电遥测、故障告警明细、启动前插枪校验与官方预约冲突提示\n- 新增官方预约与固件只读诊断卡、充电记录分时电量与江西居民合表峰谷电价预估电费\n- 新增网页端修改家充桩名称\n\n许可证：AGPL-3.0'
+            gh release create "$TAG" dist/* --title "润宝快充控制台 v${{ env.APP_VERSION }}" --notes $'## 润宝快充控制台 v1.3.0\n\n- Windows 无头版：`runbao-console-windows-x64-1.3.0.exe`，双击运行后自动打开 http://127.0.0.1:8765/\n- 飞牛 fnOS 版：`runbao-home-charger-fnos-x86_64-1.3.0.fpk`\n- 新增“极氪车辆”只读面板：+86 手机短信验证码绑定极氪账号\n- 实时读取剩余电量、预计续航、总里程、小计 A/B 与平均能耗\n- 新增可左右拖动 360° 旋转的车辆实时 UI，充电时车身、电池条与轮拱同步发光\n- 保留 v1.2 全部功能：润宝家充桩控制、定时、白名单、充电数据、峰谷电费与改桩名\n\n许可证：AGPL-3.0'
           fi
