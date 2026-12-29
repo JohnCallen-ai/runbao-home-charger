@@ -17,7 +17,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tiny_http::{Header, Request, Response, Server};
 
 const APP_NAME: &str = "runbao-console";
-const VERSION: &str = "1.2.0";
+const VERSION: &str = "1.3.0";
+mod zeekr;
 const HOST: &str = "127.0.0.1";
 const DEFAULT_PORT: u16 = 8765;
 const BASE_URL: &str = "https://app.rcd-cloud.com";
@@ -81,6 +82,7 @@ struct Config {
     gun_code: String,
     active_order_no: String,
     schedule: ScheduleCfg,
+    zeekr: zeekr::ZeekrCfg,
 }
 
 impl Default for Config {
@@ -96,6 +98,7 @@ impl Default for Config {
             gun_code: String::new(),
             active_order_no: String::new(),
             schedule: ScheduleCfg::default(),
+            zeekr: zeekr::ZeekrCfg::default(),
         }
     }
 }
@@ -114,10 +117,18 @@ struct SchedState {
     token: u64,
 }
 
+struct VehicleCache {
+    ts: f64,
+    data: Option<Value>,
+    error: String,
+    vehicles: Vec<Value>,
+}
+
 struct AppState {
     cfg: Mutex<Config>,
     piles: Mutex<Vec<Value>>,
     last_status: Mutex<Option<Value>>,
+    vehicle: Mutex<VehicleCache>,
     logs: Mutex<VecDeque<LogItem>>,
     sched: Mutex<SchedState>,
     config_path: PathBuf,
@@ -149,6 +160,14 @@ fn mask_phone(s: &str) -> String {
         let head: String = chars[..3].iter().collect();
         let tail: String = chars[chars.len() - 4..].iter().collect();
         format!("{}****{}", head, tail)
+    } else {
+        s.to_string()
+    }
+}
+
+fn mask_vin(s: &str) -> String {
+    if s.len() > 8 {
+        format!("{}••••{}", &s[..3], &s[s.len() - 4..])
     } else {
         s.to_string()
     }
@@ -360,6 +379,7 @@ impl AppState {
             cfg: Mutex::new(Config::default()),
             piles: Mutex::new(Vec::new()),
             last_status: Mutex::new(None),
+            vehicle: Mutex::new(VehicleCache { ts: 0.0, data: None, error: String::new(), vehicles: Vec::new() }),
             logs: Mutex::new(VecDeque::with_capacity(320)),
             sched: Mutex::new(SchedState {
                 stop: None,
@@ -1231,6 +1251,16 @@ fn build_state(st: &AppState) -> Value {
             "running": running
         },
         "autorun": autorun_get(),
+        "vehicle": {
+            "bound": cfg.zeekr.is_bound(),
+            "phone_masked": mask_phone(&cfg.zeekr.phone),
+            "name": cfg.zeekr.vehicle_name,
+            "vin_mask": mask_vin(&cfg.zeekr.vin),
+            "vehicles": lock(&st.vehicle).vehicles.clone(),
+            "data": lock(&st.vehicle).data.clone(),
+            "fetched_at": lock(&st.vehicle).ts,
+            "error": lock(&st.vehicle).error,
+        },
         "managed": st.managed,
         "server_now": now_ts(),
         "logs": logs
@@ -2090,6 +2120,210 @@ fn handle_autorun(st: &AppState, body: &Value) -> Value {
     }
 }
 
+
+// ----------------------------------------------------------------------------
+// 极氪车辆信息（只读）
+// ----------------------------------------------------------------------------
+fn vehicle_payload(st: &AppState, cfg: &zeekr::ZeekrCfg, data: Option<Value>, fetched_at: f64, error: &str, ok: bool) -> Value {
+    let cache_vehicles = lock(&st.vehicle).vehicles.clone();
+    json!({
+        "ok": ok,
+        "bound": cfg.is_bound(),
+        "phone_masked": mask_phone(&cfg.phone),
+        "vehicle": {
+            "name": cfg.vehicle_name,
+            "vin_mask": mask_vin(&cfg.vin),
+            "model": cfg.vehicle_model,
+            "series": cfg.vehicle_series,
+        },
+        "vehicles": cache_vehicles,
+        "data": data,
+        "fetched_at": fetched_at,
+        "error": error,
+    })
+}
+
+fn handle_vehicle_send_code(st: &AppState, body: &Value) -> Value {
+    let phone = body_str(body, "phone");
+    if !is_valid_phone(&phone) {
+        return json!({ "ok": false, "error": "请输入正确的 11 位手机号" });
+    }
+    // 确保本机设备号已生成并保存
+    {
+        let mut c = lock(&st.cfg);
+        if c.zeekr.device_id.len() != 32 {
+            let mut tmp = zeekr::ZeekrCfg::default();
+            tmp.ensure_ids();
+            c.zeekr.device_id = tmp.device_id;
+        }
+    }
+    st.save_cfg();
+    let dev_id = st.cfg_snap().zeekr.device_id;
+    match zeekr::send_code(&phone, &dev_id) {
+        Ok(v) => {
+            if v.get("ok").and_then(|x| x.as_bool()) == Some(true) {
+                st.log("info", format!("已向极氪绑定手机号 {} 发送验证码", mask_phone(&phone)));
+            } else {
+                st.log("warn", format!("极氪验证码发送失败：{}", v.get("error").and_then(|x| x.as_str()).unwrap_or("未知原因")));
+            }
+            v
+        }
+        Err(e) => {
+            st.log("error", format!("极氪验证码发送失败：{}", e));
+            json!({ "ok": false, "error": e })
+        }
+    }
+}
+
+fn handle_vehicle_login(st: &AppState, body: &Value) -> Value {
+    let phone = body_str(body, "phone");
+    let code = body_str(body, "code");
+    if !is_valid_phone(&phone) {
+        return json!({ "ok": false, "error": "请输入正确的 11 位手机号" });
+    }
+    if code.len() < 4 {
+        return json!({ "ok": false, "error": "请输入短信验证码" });
+    }
+    let mut cfg = st.cfg_snap();
+    cfg.zeekr.phone = phone.clone();
+    cfg.zeekr.ensure_ids();
+    let logged = match zeekr::login(&mut cfg.zeekr, &phone, &code) {
+        Ok(v) => v,
+        Err(e) => {
+            st.log("warn", format!("极氪账号绑定失败：{}", e));
+            return json!({ "ok": false, "error": e });
+        }
+    };
+    let vehicles = logged.get("vehicles").cloned().unwrap_or(json!([]));
+    let status_res = zeekr::fetch_status(&mut cfg.zeekr);
+    {
+        let mut c = lock(&st.cfg);
+        c.zeekr = cfg.zeekr.clone();
+    }
+    st.save_cfg();
+    let (data_opt, err, ts) = match status_res {
+        Ok(d) => {
+            st.log("info", format!("极氪车辆已绑定：{}（只读）", cfg.zeekr.vehicle_name));
+            (Some(d), String::new(), now_ts())
+        }
+        Err(e) => {
+            st.log("warn", format!("极氪车辆已绑定，但首次读取车况失败：{}", e));
+            (None, e, 0.0)
+        }
+    };
+    {
+        let mut cache = lock(&st.vehicle);
+        cache.vehicles = vehicles.as_array().cloned().unwrap_or_default();
+        cache.data = data_opt.clone();
+        cache.ts = ts;
+        cache.error = err.clone();
+    }
+    let mut out = vehicle_payload(st, &cfg.zeekr, data_opt.clone(), ts, &err, true);
+    out["ok"] = json!(true);
+    out["vehicles"] = vehicles;
+    out["vehicle"] = json!({
+        "name": cfg.zeekr.vehicle_name,
+        "vin_mask": mask_vin(&cfg.zeekr.vin),
+        "model": cfg.zeekr.vehicle_model,
+        "series": cfg.zeekr.vehicle_series,
+    });
+    out
+}
+
+fn handle_vehicle_status(st: &AppState, body: &Value) -> Value {
+    let force = body.get("force").and_then(|x| x.as_bool()).unwrap_or(false);
+    let cfg = st.cfg_snap();
+    if !cfg.zeekr.is_bound() {
+        return json!({ "ok": true, "bound": false });
+    }
+    {
+        let cache = lock(&st.vehicle);
+        if !force {
+            if let Some(data) = cache.data.clone() {
+                if now_ts() - cache.ts < 15.0 {
+                    return vehicle_payload(st, &cfg.zeekr, Some(data), cache.ts, "", true);
+                }
+            }
+        }
+    }
+    let mut next = cfg.clone();
+    let res = zeekr::fetch_status(&mut next.zeekr);
+    {
+        let mut c = lock(&st.cfg);
+        c.zeekr = next.zeekr.clone();
+    }
+    st.save_cfg();
+    let mut cache = lock(&st.vehicle);
+    match res {
+        Ok(d) => {
+            cache.data = Some(d.clone());
+            cache.ts = now_ts();
+            cache.error.clear();
+            let ts = cache.ts;
+            drop(cache);
+            vehicle_payload(st, &next.zeekr, Some(d), ts, "", true)
+        }
+        Err(e) => {
+            cache.error = e.clone();
+            let data = cache.data.clone();
+            let ts = cache.ts;
+            drop(cache);
+            st.log("warn", format!("读取极氪车况失败：{}", e));
+            let mut out = vehicle_payload(st, &next.zeekr, data, ts, &e, false);
+            out["ok"] = json!(false);
+            out["bound"] = json!(true);
+            out
+        }
+    }
+}
+
+fn handle_vehicle_logout(st: &AppState) -> Value {
+    {
+        let mut c = lock(&st.cfg);
+        zeekr::logout(&mut c.zeekr);
+    }
+    st.save_cfg();
+    {
+        let mut cache = lock(&st.vehicle);
+        cache.data = None;
+        cache.ts = 0.0;
+        cache.error.clear();
+        cache.vehicles.clear();
+    }
+    st.log("info", "已解除极氪车辆绑定");
+    json!({ "ok": true })
+}
+
+fn handle_vehicle_select(st: &AppState, body: &Value) -> Value {
+    let vin = body_str(body, "vin");
+    if vin.is_empty() {
+        return json!({ "ok": false, "error": "缺少 VIN" });
+    }
+    let vehicles = lock(&st.vehicle).vehicles.clone();
+    let chosen = vehicles.iter().find(|v| v.get("vin").and_then(|x| x.as_str()) == Some(vin.as_str())).cloned();
+    let chosen = match chosen {
+        Some(v) => v,
+        None => return json!({ "ok": false, "error": "列表中没有该车辆，请重新读取" }),
+    };
+    let mut cfg = st.cfg_snap();
+    cfg.zeekr.vin = vin;
+    cfg.zeekr.vehicle_name = chosen.get("name").and_then(|x| x.as_str()).unwrap_or("").to_string();
+    cfg.zeekr.vehicle_model = chosen.get("model").and_then(|x| x.as_str()).unwrap_or("").to_string();
+    cfg.zeekr.vehicle_series = chosen.get("series").and_then(|x| x.as_str()).unwrap_or("").to_string();
+    {
+        let mut c = lock(&st.cfg);
+        c.zeekr = cfg.zeekr.clone();
+    }
+    st.save_cfg();
+    {
+        let mut cache = lock(&st.vehicle);
+        cache.data = None;
+        cache.ts = 0.0;
+        cache.error.clear();
+    }
+    handle_vehicle_status(st, &json!({ "force": true }))
+}
+
 fn handle_request(mut req: Request, st: Arc<AppState>) {
     let method = req.method().as_str().to_ascii_uppercase();
     let path = req.url().split('?').next().unwrap_or("/").to_string();
@@ -2147,6 +2381,11 @@ fn handle_request(mut req: Request, st: Arc<AppState>) {
         "/api/diagnostics" => handle_diagnostics(&st),
         "/api/telemetry" => handle_telemetry(&st),
         "/api/rename_pile" => handle_rename_pile(&st, &body),
+        "/api/vehicle/send_code" => handle_vehicle_send_code(&st, &body),
+        "/api/vehicle/login" => handle_vehicle_login(&st, &body),
+        "/api/vehicle/status" => handle_vehicle_status(&st, &body),
+        "/api/vehicle/logout" => handle_vehicle_logout(&st),
+        "/api/vehicle/select" => handle_vehicle_select(&st, &body),
         "/api/white_list/list" => handle_white_list(&st),
         "/api/white_list/add" => handle_white_add(&st, &body),
         "/api/white_list/update" => handle_white_update(&st, &body),
