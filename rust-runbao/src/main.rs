@@ -17,7 +17,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tiny_http::{Header, Request, Response, Server};
 
 const APP_NAME: &str = "runbao-console";
-const VERSION: &str = "1.3.1";
+const VERSION: &str = "1.3.2";
 mod zeekr;
 const HOST: &str = "127.0.0.1";
 const DEFAULT_PORT: u16 = 8765;
@@ -122,6 +122,7 @@ struct VehicleCache {
     data: Option<Value>,
     error: String,
     vehicles: Vec<Value>,
+    paused: bool,
 }
 
 struct AppState {
@@ -379,7 +380,7 @@ impl AppState {
             cfg: Mutex::new(Config::default()),
             piles: Mutex::new(Vec::new()),
             last_status: Mutex::new(None),
-            vehicle: Mutex::new(VehicleCache { ts: 0.0, data: None, error: String::new(), vehicles: Vec::new() }),
+            vehicle: Mutex::new(VehicleCache { ts: 0.0, data: None, error: String::new(), vehicles: Vec::new(), paused: false }),
             logs: Mutex::new(VecDeque::with_capacity(320)),
             sched: Mutex::new(SchedState {
                 stop: None,
@@ -1260,6 +1261,7 @@ fn build_state(st: &AppState) -> Value {
             "data": lock(&st.vehicle).data.clone(),
             "fetched_at": lock(&st.vehicle).ts,
             "error": lock(&st.vehicle).error,
+            "paused": lock(&st.vehicle).paused,
         },
         "managed": st.managed,
         "server_now": now_ts(),
@@ -1625,63 +1627,17 @@ fn handle_diagnostics(st: &AppState) -> Value {
     })
 }
 
-fn handle_telemetry(st: &AppState) -> Value {
-    let cfg = st.cfg_snap();
-    if cfg.access_token.is_empty() {
-        return json!({ "ok": false, "error": "请先登录" });
+fn fetch_charging_order(cfg: &Config, order_no: &str) -> Result<Value, String> {
+    let path = format!("/app/v1/personal/pile/getChargingOrder/{}", order_no);
+    let resp = api_request("GET", &path, None, None, Some(cfg))
+        .map_err(|e| format!("读取实时充电数据异常：{}", e))?;
+    if !is_ok(&resp) {
+        return Err(resp_msg(&resp, "读取实时充电数据失败"));
     }
-    if cfg.pile_code.is_empty() {
-        return json!({ "ok": false, "error": "尚未选择家充桩" });
-    }
-    let customer_id = match ensure_customer_id(st) {
-        Ok(v) => v,
-        Err(e) => return json!({ "ok": false, "error": e }),
-    };
-    let mut order_no = String::new();
-    let path = format!(
-        "/app/v1/personal/pile/getPersonalPileOrder/charging/{}/{}",
-        customer_id, cfg.pile_code
-    );
-    if let Ok(resp) = api_request("GET", &path, None, None, Some(&cfg)) {
-        if is_ok(&resp) {
-            if let Some(d) = resp.get("data") {
-                if let Some(obj) = d.as_object() {
-                    for k in ["chargeOrderNo", "orderNo"] {
-                        let v = obj.get(k).map(val_to_string).unwrap_or_default();
-                        if !v.is_empty() && v != "null" {
-                            order_no = v;
-                            break;
-                        }
-                    }
-                } else {
-                    let v = val_to_string(d);
-                    if !v.is_empty() && v != "null" {
-                        order_no = v;
-                    }
-                }
-            }
-        }
-    }
-    if order_no.is_empty() && !cfg.active_order_no.is_empty() {
-        order_no = cfg.active_order_no.clone();
-    }
-    if order_no.is_empty() {
-        return json!({
-            "ok": true,
-            "charging": false,
-            "order_no": "",
-            "message": "当前没有充电中的订单",
-            "ts": now_ts(),
-        });
-    }
-    let path2 = format!("/app/v1/personal/pile/getChargingOrder/{}", order_no);
-    let resp2 = match api_request("GET", &path2, None, None, Some(&cfg)) {
-        Ok(v) => v,
-        Err(e) => return json!({ "ok": false, "error": format!("读取实时充电数据异常：{}", e) }),
-    };
-    if !is_ok(&resp2) {
-        return json!({ "ok": false, "error": resp_msg(&resp2, "读取实时充电数据失败") });
-    }
+    Ok(resp)
+}
+
+fn telemetry_order_payload(order_no: &str, resp2: &Value) -> Value {
     let d = resp2.get("data").cloned().unwrap_or_else(|| json!({}));
     let st_code = nested_code(&d, "state").map(|v| v.to_string()).unwrap_or_default();
     let st_msg = d
@@ -1727,6 +1683,73 @@ fn handle_telemetry(st: &AppState) -> Value {
         "raw": d,
         "ts": now_ts(),
     })
+}
+
+fn handle_telemetry(st: &AppState, body: &Value) -> Value {
+    let cfg = st.cfg_snap();
+    if cfg.access_token.is_empty() {
+        return json!({ "ok": false, "error": "请先登录" });
+    }
+    if cfg.pile_code.is_empty() {
+        return json!({ "ok": false, "error": "尚未选择家充桩" });
+    }
+    // 前端已知当前充电订单号时直接复用，省掉一次“查询当前订单”的云接口请求。
+    let hint_order = body_str(body, "order_no").trim().to_string();
+    if !hint_order.is_empty()
+        && hint_order.len() <= 40
+        && hint_order.chars().all(|c| c.is_ascii_digit())
+    {
+        if let Ok(resp2) = fetch_charging_order(&cfg, &hint_order) {
+            return telemetry_order_payload(&hint_order, &resp2);
+        }
+        // 订单号已失效（比如上一单结束）时回退到正常查询当前充电订单。
+    }
+    let customer_id = match ensure_customer_id(st) {
+        Ok(v) => v,
+        Err(e) => return json!({ "ok": false, "error": e }),
+    };
+    let mut order_no = String::new();
+    let path = format!(
+        "/app/v1/personal/pile/getPersonalPileOrder/charging/{}/{}",
+        customer_id, cfg.pile_code
+    );
+    if let Ok(resp) = api_request("GET", &path, None, None, Some(&cfg)) {
+        if is_ok(&resp) {
+            if let Some(d) = resp.get("data") {
+                if let Some(obj) = d.as_object() {
+                    for k in ["chargeOrderNo", "orderNo"] {
+                        let v = obj.get(k).map(val_to_string).unwrap_or_default();
+                        if !v.is_empty() && v != "null" {
+                            order_no = v;
+                            break;
+                        }
+                    }
+                } else {
+                    let v = val_to_string(d);
+                    if !v.is_empty() && v != "null" {
+                        order_no = v;
+                    }
+                }
+            }
+        }
+    }
+    if order_no.is_empty() && !cfg.active_order_no.is_empty() {
+        order_no = cfg.active_order_no.clone();
+    }
+    if order_no.is_empty() {
+        return json!({
+            "ok": true,
+            "charging": false,
+            "order_no": "",
+            "message": "当前没有充电中的订单",
+            "ts": now_ts(),
+        });
+    }
+    let resp2 = match fetch_charging_order(&cfg, &order_no) {
+        Ok(v) => v,
+        Err(e) => return json!({ "ok": false, "error": e }),
+    };
+    telemetry_order_payload(&order_no, &resp2)
 }
 
 fn handle_rename_pile(st: &AppState, body: &Value) -> Value {
@@ -2125,10 +2148,14 @@ fn handle_autorun(st: &AppState, body: &Value) -> Value {
 // 极氪车辆信息（只读）
 // ----------------------------------------------------------------------------
 fn vehicle_payload(st: &AppState, cfg: &zeekr::ZeekrCfg, data: Option<Value>, fetched_at: f64, error: &str, ok: bool) -> Value {
-    let cache_vehicles = lock(&st.vehicle).vehicles.clone();
+    let (cache_vehicles, paused) = {
+        let c = lock(&st.vehicle);
+        (c.vehicles.clone(), c.paused)
+    };
     json!({
         "ok": ok,
         "bound": cfg.is_bound(),
+        "paused": paused,
         "phone_masked": mask_phone(&cfg.phone),
         "vehicle": {
             "name": cfg.vehicle_name,
@@ -2207,8 +2234,8 @@ fn handle_vehicle_login(st: &AppState, body: &Value) -> Value {
             (Some(d), String::new(), now_ts())
         }
         Err(e) => {
-            st.log("warn", format!("极氪车辆已绑定，但首次读取车况失败：{}", e));
-            (None, e, 0.0)
+            st.log("warn", format!("极氪车辆已绑定，但首次读取车况失败：{}", e.message));
+            (None, e.message, 0.0)
         }
     };
     {
@@ -2217,6 +2244,7 @@ fn handle_vehicle_login(st: &AppState, body: &Value) -> Value {
         cache.data = data_opt.clone();
         cache.ts = ts;
         cache.error = err.clone();
+        cache.paused = false;
     }
     let mut out = vehicle_payload(st, &cfg.zeekr, data_opt.clone(), ts, &err, true);
     out["ok"] = json!(true);
@@ -2232,21 +2260,46 @@ fn handle_vehicle_login(st: &AppState, body: &Value) -> Value {
 
 fn handle_vehicle_status(st: &AppState, body: &Value) -> Value {
     let force = body.get("force").and_then(|x| x.as_bool()).unwrap_or(false);
+    let resume = body.get("resume").and_then(|x| x.as_bool()).unwrap_or(false);
     let cfg = st.cfg_snap();
     if !cfg.zeekr.is_bound() {
         return json!({ "ok": true, "bound": false });
     }
-    {
-        let cache = lock(&st.vehicle);
-        if !force {
-            if let Some(data) = cache.data.clone() {
-                if now_ts() - cache.ts < 15.0 {
-                    return vehicle_payload(st, &cfg.zeekr, Some(data), cache.ts, "", true);
-                }
+    if !force {
+        let cached = {
+            let cache = lock(&st.vehicle);
+            if !cache.paused && now_ts() - cache.ts < 15.0 {
+                cache.data.clone().map(|d| (d, cache.ts))
+            } else {
+                None
             }
+        };
+        if let Some((data, ts)) = cached {
+            return vehicle_payload(st, &cfg.zeekr, Some(data), ts, "", true);
         }
     }
     let mut next = cfg.clone();
+    if resume {
+        if let Err(e) = zeekr::resume_session(&mut next.zeekr) {
+            {
+                let mut c = lock(&st.cfg);
+                c.zeekr = next.zeekr.clone();
+            }
+            st.save_cfg();
+            let (data, ts) = {
+                let mut cache = lock(&st.vehicle);
+                cache.paused = true;
+                cache.error = e.clone();
+                (cache.data.clone(), cache.ts)
+            };
+            st.log("warn", format!("手动恢复极氪会话失败：{}", e));
+            let mut out = vehicle_payload(st, &next.zeekr, data, ts, &e, false);
+            out["ok"] = json!(false);
+            out["bound"] = json!(true);
+            out["paused"] = json!(true);
+            return out;
+        }
+    }
     let res = zeekr::fetch_status(&mut next.zeekr);
     {
         let mut c = lock(&st.cfg);
@@ -2259,17 +2312,20 @@ fn handle_vehicle_status(st: &AppState, body: &Value) -> Value {
             cache.data = Some(d.clone());
             cache.ts = now_ts();
             cache.error.clear();
+            cache.paused = false;
             let ts = cache.ts;
             drop(cache);
             vehicle_payload(st, &next.zeekr, Some(d), ts, "", true)
         }
         Err(e) => {
-            cache.error = e.clone();
+            let msg = e.message;
+            cache.paused = e.paused;
+            cache.error = msg.clone();
             let data = cache.data.clone();
             let ts = cache.ts;
             drop(cache);
-            st.log("warn", format!("读取极氪车况失败：{}", e));
-            let mut out = vehicle_payload(st, &next.zeekr, data, ts, &e, false);
+            st.log("warn", format!("读取极氪车况失败：{}", msg));
+            let mut out = vehicle_payload(st, &next.zeekr, data, ts, &msg, false);
             out["ok"] = json!(false);
             out["bound"] = json!(true);
             out
@@ -2289,6 +2345,7 @@ fn handle_vehicle_logout(st: &AppState) -> Value {
         cache.ts = 0.0;
         cache.error.clear();
         cache.vehicles.clear();
+        cache.paused = false;
     }
     st.log("info", "已解除极氪车辆绑定");
     json!({ "ok": true })
@@ -2320,6 +2377,7 @@ fn handle_vehicle_select(st: &AppState, body: &Value) -> Value {
         cache.data = None;
         cache.ts = 0.0;
         cache.error.clear();
+        cache.paused = false;
     }
     handle_vehicle_status(st, &json!({ "force": true }))
 }
@@ -2379,7 +2437,7 @@ fn handle_request(mut req: Request, st: Arc<AppState>) {
         "/api/charge_data" => handle_charge_data(&st, &body),
         "/api/charge_records" => handle_charge_records(&st, &body),
         "/api/diagnostics" => handle_diagnostics(&st),
-        "/api/telemetry" => handle_telemetry(&st),
+        "/api/telemetry" => handle_telemetry(&st, &body),
         "/api/rename_pile" => handle_rename_pile(&st, &body),
         "/api/vehicle/send_code" => handle_vehicle_send_code(&st, &body),
         "/api/vehicle/login" => handle_vehicle_login(&st, &body),

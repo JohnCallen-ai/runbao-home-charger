@@ -48,6 +48,8 @@ pub struct ZeekrCfg {
     pub vehicle_series: String,
     pub login_device_id: String,
     pub bound_at: f64,
+    /// GW3 状态接口返回过 079001（未授权）后不再重复请求，直接走 GW2。
+    pub gw3_status_disabled: bool,
 }
 
 impl ZeekrCfg {
@@ -926,12 +928,7 @@ fn parse_vehicle_entries(entries: &[Value]) -> Vec<Value> {
 }
 
 fn gw3_status(cfg: &mut ZeekrCfg, vin: &str) -> Result<Value, String> {
-    if cfg.gw3_access_token.is_empty() {
-        let _ = snc_refresh(cfg);
-        if cfg.gw3_access_token.is_empty() {
-            let _ = snc_login(cfg);
-        }
-    }
+    // 状态轮询期间绝不在这里自动 snc_login：重新登录可能把手机 App 顶下线。
     if cfg.gw3_access_token.is_empty() {
         return Err("GW3 无令牌".into());
     }
@@ -953,30 +950,6 @@ fn gw3_status(cfg: &mut ZeekrCfg, vin: &str) -> Result<Value, String> {
             return Ok(data);
         }
         return Err("GW3 返回空车况".into());
-    }
-    // 会话被顶替或失效时重新登录一次
-    if code == "079020" || code == "079021" || code == "079012" || code == "401" {
-        let _ = snc_login(cfg);
-        if !cfg.gw3_access_token.is_empty() {
-            let token2 = cfg.gw3_access_token.clone();
-            let v2 = gw3_request(
-                cfg,
-                "GET",
-                "/ms-vehicle-status/api/v1.0/vehicle/status/latest",
-                &params,
-                None,
-                Some(vin),
-                Some(&token2),
-            )?;
-            if code_of(&v2) == "000000" {
-                let data = v2.get("data").cloned().unwrap_or(json!({}));
-                if data.is_object() && !data.as_object().map(|o| o.is_empty()).unwrap_or(true) {
-                    return Ok(data);
-                }
-            } else {
-                return Err(format!("{}|{}", code_of(&v2), msg_of(&v2, "读取车况失败")));
-            }
-        }
     }
     Err(format!("{}|{}", code, msg_of(&v, "GW3 读取车况失败")))
 }
@@ -1144,9 +1117,13 @@ fn pick_vehicle(entry: &Value) -> (String, String, String, String) {
     let model = find_alias(&leaves, &["model", "modelName", "vehicleModel", "vehModel", "carType"], &[])
         .map(val_str)
         .unwrap_or_default();
-    let series = find_alias(&leaves, &["series", "seriesName", "seriesCode", "vehicleSeries"], &[])
-        .map(val_str)
-        .unwrap_or_default();
+    let series = find_alias(
+        &leaves,
+        &["seriesCodeVs", "seriesCodeVS", "vehicleSeriesCode", "seriesCode", "seriesName", "vehicleSeries", "series"],
+        &[],
+    )
+    .map(val_str)
+    .unwrap_or_default();
     let nickname = find_alias(
         &leaves,
         &["nickName", "nickname", "vehName", "vehicleName", "carNickName", "vehicleNickName", "userVehicleName", "displayName", "carName", "alias", "name"],
@@ -1177,6 +1154,68 @@ fn fmt_ms(ms: f64) -> String {
         .single()
         .map(|d| d.format("%m-%d %H:%M").to_string())
         .unwrap_or_default()
+}
+
+fn charging_state(v: &Value) -> Option<bool> {
+    let s = val_str(v).trim().to_ascii_lowercase();
+    if s.is_empty() {
+        return None;
+    }
+    if let Ok(n) = s.parse::<f64>() {
+        let n = n as i32;
+        return match n {
+            1..=8 | 15..=18 => Some(true),
+            0 | 9..=14 | 25 | 26 => Some(false),
+            _ => None,
+        };
+    }
+    match s.as_str() {
+        "charging" | "inprogress" | "in_progress" | "active" => Some(true),
+        "idle" | "stopped" | "finished" | "complete" | "completed" | "notcharging" | "not_charging" => Some(false),
+        _ => None,
+    }
+}
+
+fn flag_bool(v: &Value) -> Option<bool> {
+    match v {
+        Value::Bool(b) => Some(*b),
+        Value::Number(n) => n.as_f64().map(|x| x != 0.0),
+        Value::String(s) => {
+            let t = s.trim().to_ascii_lowercase();
+            if t.is_empty() {
+                None
+            } else if matches!(t.as_str(), "1" | "true" | "open" | "opened" | "warn" | "warning" | "on" | "yes") {
+                Some(true)
+            } else if matches!(t.as_str(), "0" | "2" | "false" | "closed" | "close" | "normal" | "ok" | "off" | "no") {
+                Some(false)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+fn position_tokens(pos: &str) -> &'static [&'static str] {
+    match pos {
+        "fl" => &["driver", "frontleft", "lhdfrontleft", "leftfront", "fl"],
+        "fr" => &["passenger", "frontright", "lhdfrontright", "rightfront", "fr"],
+        "rl" => &["driverrear", "rearleft", "lhdrearleft", "leftrear", "rl"],
+        _ => &["passengerrear", "rearright", "lhdrearright", "rightrear", "rr"],
+    }
+}
+
+fn per_position<'a>(leaves: &'a [(Vec<String>, Value)], bases: &[&str], pos: &str) -> Option<&'a Value> {
+    for base in bases {
+        for tok in position_tokens(pos) {
+            for name in [format!("{}{}", base, tok), format!("{}{}", tok, base)] {
+                if let Some(v) = find_alias(leaves, &[name.as_str()], &[]) {
+                    return Some(v);
+                }
+            }
+        }
+    }
+    None
 }
 
 pub fn normalize_status(raw: &Value) -> Value {
@@ -1237,12 +1276,19 @@ pub fn normalize_status(raw: &Value) -> Value {
             }
         }
     }
-    let charger_num = charger_raw.and_then(val_num);
-    let charging = charger_num.map(|n| n > 0.0 && n != 25.0 && n != 26.0).unwrap_or(false)
-        || current.map(|c| c > 0.5).unwrap_or(false)
-        || kw.map(|k| k > 0.3).unwrap_or(false);
+    // 充电判定以“实际电流 / 实际功率”为强证据；状态码只按明确集合判断，
+    // 不能把 9~14 这类空闲/完成码误当成充电中。
+    let state_charging = charger_raw.and_then(charging_state);
+    let cur_on = current.map(|c| c > 0.5).unwrap_or(false);
+    let cur_positive = current.map(|c| c > 0.05).unwrap_or(false);
+    let kw_on = kw.map(|k| k > 0.3).unwrap_or(false);
+    let charging = if current.is_some() || kw.is_some() {
+        cur_on || kw_on || (state_charging == Some(true) && cur_positive)
+    } else {
+        state_charging == Some(true)
+    };
     let plug_num = plug_raw.and_then(val_num);
-    let plugged = plug_raw
+    let plugged_raw = plug_raw
         .map(|v| {
             let s = val_str(v).to_ascii_lowercase();
             if s == "true" || s == "1" || s == "2" || s == "plugged" {
@@ -1254,6 +1300,7 @@ pub fn normalize_status(raw: &Value) -> Value {
             }
         })
         .unwrap_or(false);
+    let plugged = plugged_raw || charging;
 
     let odometer = find_alias(&leaves, &["maintenanceStatus.odometer", "totalOdometer", "odometer", "totalMileage", "totalDistance", "vehicleMileage"], &[])
         .and_then(val_num);
@@ -1274,6 +1321,87 @@ pub fn normalize_status(raw: &Value) -> Value {
     let lock_raw = find_alias(&leaves, &["centralLockingStatus", "centralLockStatus", "vehicleLockStatus", "lockStatus"], &[])
         .and_then(val_num);
     let locked = lock_raw.map(|n| n != 0.0);
+
+    // ---- 只读健康数据：胎压/胎温、12V 电瓶、门窗/后备箱/前机盖、保养 ----
+    let pressure_bases = ["tyreStatus", "tireStatus", "tyrePressure", "tyrePress", "tirePressure", "tirePress", "tyrePres"];
+    let temp_bases = ["tyreTemp", "tyreTemperature", "tireTemp", "tireTemperature", "tyreTemprature", "tireTemprature"];
+    let pwarn_bases = ["tyrePreWarning", "tyrePressureWarning", "tirePressureWarning", "tyrePreWarn", "tyrePressureWarn"];
+    let twarn_bases = ["tyreTempWarning", "tyreTemperatureWarning", "tireTempWarning", "tyreTempWarn", "tyreTemperatureWarn"];
+    let mut tyres = serde_json::Map::new();
+    let mut any_tyre_warn = false;
+    for pos in ["fl", "fr", "rl", "rr"] {
+        let p = per_position(&leaves, &pressure_bases, pos).and_then(val_num).map(round1);
+        let t = per_position(&leaves, &temp_bases, pos).and_then(val_num).map(round1);
+        let w = per_position(&leaves, &pwarn_bases, pos).and_then(flag_bool).unwrap_or(false)
+            || per_position(&leaves, &twarn_bases, pos).and_then(flag_bool).unwrap_or(false);
+        if w {
+            any_tyre_warn = true;
+        }
+        tyres.insert(pos.to_string(), json!({ "pressure": p, "temp": t, "warn": w }));
+    }
+
+    let aux_voltage = find_alias(
+        &leaves,
+        &["mainBatteryStatus.voltage", "auxBatteryVoltage", "battery12vVoltage"],
+        &[],
+    )
+    .and_then(val_num)
+    .map(round2);
+    let aux_soc = find_alias(
+        &leaves,
+        &["mainBatteryStatus.chargeLevel", "auxBatterySoc", "battery12vSoc"],
+        &[],
+    )
+    .and_then(val_num)
+    .map(round1);
+
+    let door_bases = ["doorOpenStatus", "doorStatus", "doorOpen", "doorOpenedStatus"];
+    let win_bases = ["winStatus", "windowStatus", "winOpenStatus", "windowOpenStatus"];
+    let winpos_bases = ["winPos", "windowPosition", "winPosition", "windowOpenPercent"];
+    let mut doors_open: Vec<String> = Vec::new();
+    let mut body_known = false;
+    let door_labels = [("fl", "左前门"), ("fr", "右前门"), ("rl", "左后门"), ("rr", "右后门")];
+    for (pos, label) in door_labels {
+        if let Some(v) = per_position(&leaves, &door_bases, pos) {
+            body_known = true;
+            if flag_bool(v) == Some(true) {
+                doors_open.push(label.to_string());
+            }
+        }
+    }
+    let win_labels = [("fl", "左前车窗"), ("fr", "右前车窗"), ("rl", "左后车窗"), ("rr", "右后车窗")];
+    for (pos, label) in win_labels {
+        let status = per_position(&leaves, &win_bases, pos);
+        let wpos = per_position(&leaves, &winpos_bases, pos).and_then(val_num);
+        if status.is_some() || wpos.is_some() {
+            body_known = true;
+            let open = wpos.map(|n| n > 0.0).unwrap_or(false)
+                || status.and_then(flag_bool).unwrap_or(false);
+            if open {
+                doors_open.push(label.to_string());
+            }
+        }
+    }
+    for (aliases, label) in [
+        (&["trunkOpenStatus", "trunkStatus", "trunkDoorStatus", "tailGateStatus"][..], "后备箱"),
+        (&["engineHoodOpenStatus", "hoodStatus", "hoodOpenStatus", "frontHoodStatus", "bonnetStatus"][..], "前机盖"),
+    ] {
+        if let Some(v) = find_alias(&leaves, aliases, &[]) {
+            body_known = true;
+            if flag_bool(v) == Some(true) {
+                doors_open.push(label.to_string());
+            }
+        }
+    }
+    let service_distance = find_alias(&leaves, &["distanceToService", "remainingDistanceToService"], &[]).and_then(val_num);
+    let service_days = find_alias(&leaves, &["daysToService", "remainingDaysToService"], &[]).and_then(val_num);
+    let service_warning = find_alias(&leaves, &["serviceWarningStatus", "serviceWarning"], &[])
+        .and_then(flag_bool)
+        .unwrap_or(false);
+    let tyres_known = tyres.values().any(|t| {
+        t.get("pressure").and_then(|x| x.as_f64()).is_some()
+            || t.get("temp").and_then(|x| x.as_f64()).is_some()
+    });
 
     let status_text = if charging {
         "充电中".to_string()
@@ -1306,6 +1434,18 @@ pub fn normalize_status(raw: &Value) -> Value {
         "outside_temp": outside_t.map(round1),
         "locked": locked,
         "status_text": status_text,
+        "health": {
+            "tyres_known": tyres_known,
+            "tyres": Value::Object(tyres),
+            "tyre_warn_any": any_tyre_warn,
+            "aux_voltage": aux_voltage,
+            "aux_soc": aux_soc,
+            "body_known": body_known,
+            "body_open": doors_open,
+            "service_distance": service_distance.map(round1),
+            "service_days": service_days.map(round1),
+            "service_warning": service_warning,
+        },
         "updated_at": now_ts(),
         "report_time": update.map(fmt_ms),
         "report_time_ms": update,
@@ -1391,52 +1531,133 @@ pub fn login(cfg: &mut ZeekrCfg, phone: &str, sms_code: &str) -> Result<Value, S
     }))
 }
 
-pub fn fetch_status(cfg: &mut ZeekrCfg) -> Result<Value, String> {
-    if !cfg.is_bound() {
-        return Err("尚未绑定极氪账号".into());
+#[derive(Debug, Clone)]
+pub struct FetchError {
+    pub message: String,
+    /// true 表示会话被手机端接管 / 登录失效，应暂停自动轮询，等用户手动“重新连接”。
+    pub paused: bool,
+}
+
+impl FetchError {
+    fn plain(message: String) -> Self {
+        Self { message, paused: false }
+    }
+    fn paused(message: String) -> Self {
+        Self { message, paused: true }
+    }
+}
+
+pub fn is_displaced_error(e: &str) -> bool {
+    let lower = e.to_ascii_lowercase();
+    e.contains("079021")
+        || lower.contains("logged in elsewhere")
+        || lower.contains("other device")
+        || e.contains("多个设备")
+        || e.contains("其他设备")
+        || e.contains("另一台设备")
+}
+
+fn is_auth_error(e: &str) -> bool {
+    let lower = e.to_ascii_lowercase();
+    e.contains("079020")
+        || e.contains("079021")
+        || e.contains("079012")
+        || e.contains("000009")
+        || e.contains("401")
+        || lower.contains("token")
+        || e.contains("登录")
+        || e.contains("会话失效")
+}
+
+/// 用户手动点“重新连接”时，用本地保存的 JWT 重新换 GW2 会话。
+/// 只由用户操作触发，绝不在自动轮询里调用，避免把手机端挤下线。
+pub fn resume_session(cfg: &mut ZeekrCfg) -> Result<(), String> {
+    if cfg.jwt_token.is_empty() {
+        return Err("本地没有保存的极氪登录凭据，请重新短信绑定".into());
     }
     cfg.ensure_ids();
+    let access = gw1_get(
+        cfg,
+        "/zeekrlife-mp-auth2/v1/auth/accessCodeList",
+        &[("envType", "3".into())],
+    )?;
+    let yikat = access
+        .get("data")
+        .and_then(|d| d.get("YIKAT_NEW"))
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .to_string();
+    if yikat.is_empty() {
+        return Err(format!("未能重新取得登录凭据：{}", msg_of(&access, "accessCode 为空，请重新短信绑定")));
+    }
+    gw2_ecar_login(cfg, &yikat)?;
+    Ok(())
+}
 
+pub fn fetch_status(cfg: &mut ZeekrCfg) -> Result<Value, FetchError> {
+    if !cfg.is_bound() {
+        return Err(FetchError::plain("尚未绑定极氪账号".into()));
+    }
+    cfg.ensure_ids();
     if cfg.vin.is_empty() {
-        let _ = gw2_refresh(cfg);
-        let (entries, notes) = discover_vehicle_list(cfg);
-        let vehicles = parse_vehicle_entries(&entries);
-        if let Some(first) = vehicles.first() {
-            cfg.vin = first["vin"].as_str().unwrap_or("").to_string();
-            cfg.vehicle_name = first["name"].as_str().unwrap_or("").to_string();
-            cfg.vehicle_model = first["model"].as_str().unwrap_or("").to_string();
-            cfg.vehicle_series = first["series"].as_str().unwrap_or("").to_string();
-        } else {
-            return Err(format!("账号下没有读取到车辆（{}）", notes.join("；")));
-        }
+        return Err(FetchError::paused("尚未选择极氪车辆，请重新绑定极氪账号".into()));
     }
 
     let vin = cfg.vin.clone();
     let mut last_err = String::new();
 
-    // 优先 GW3（状态较新）
-    if !cfg.gw3_access_token.is_empty() {
+    // 优先 GW3；若之前已确认是 079001 未授权，就不再重复请求，减少轮询请求数。
+    if !cfg.gw3_access_token.is_empty() && !cfg.gw3_status_disabled {
         match gw3_status(cfg, &vin) {
             Ok(raw) => return Ok(normalize_status(&raw)),
-            Err(e) => last_err = e,
+            Err(e) => {
+                if e.contains("079001") {
+                    cfg.gw3_status_disabled = true;
+                }
+                last_err = e;
+            }
         }
     }
 
-    // GW2 兜底；首次失败先尝试续期再重试一次
-    let first = gw2_status(cfg, &vin);
-    match first {
+    // GW2 读取；仅在非顶替类失败时用 refreshToken 续期一次，绝不自动重新登录。
+    match gw2_status(cfg, &vin) {
         Ok(raw) => return Ok(normalize_status(&raw)),
         Err(e) => {
-            if gw2_refresh(cfg) {
-                if let Ok(raw) = gw2_status(cfg, &vin) {
-                    return Ok(normalize_status(&raw));
-                }
+            if is_displaced_error(&e) {
+                return Err(FetchError::paused(
+                    "手机端已登录，控制台已暂停同步（不会自动抢登）。需要时点“重新连接”。".into(),
+                ));
             }
-            last_err = e;
+            if gw2_refresh(cfg) {
+                match gw2_status(cfg, &vin) {
+                    Ok(raw) => return Ok(normalize_status(&raw)),
+                    Err(e2) => {
+                        if is_displaced_error(&e2) {
+                            return Err(FetchError::paused(
+                                "手机端已登录，控制台已暂停同步（不会自动抢登）。需要时点“重新连接”。".into(),
+                            ));
+                        }
+                        if is_auth_error(&e2) {
+                            return Err(FetchError::paused(format!(
+                                "极氪登录已失效，控制台已暂停同步。点“重新连接”手动恢复（{}）",
+                                e2
+                            )));
+                        }
+                        last_err = e2;
+                    }
+                }
+            } else if is_auth_error(&e) {
+                return Err(FetchError::paused(format!(
+                    "极氪登录已失效，控制台已暂停同步。点“重新连接”手动恢复（{}）",
+                    e
+                )));
+            } else {
+                last_err = e;
+            }
         }
     }
 
-    Err(format!("读取车辆状态失败：{}", last_err))
+    Err(FetchError::plain(format!("读取车辆状态失败：{}", last_err)))
 }
 
 pub fn logout(cfg: &mut ZeekrCfg) {
@@ -1509,6 +1730,73 @@ mod tests {
         println!("gw3 {:?}", r3);
         let txt3 = format!("{:?}", r3).to_lowercase();
         assert!(!txt3.contains("signature"));
+    }
+
+    #[test]
+    fn charging_requires_real_power_evidence() {
+        let idle = json!({
+            "electricVehicleStatus": {"chargeLevel": 88.0, "chargeSts": "10"},
+            "chargeIAct": 0.0,
+            "chargePower": 0.0
+        });
+        let n = normalize_status(&idle);
+        assert_eq!(n["charging"], false);
+        assert_eq!(n["plugged"], false);
+
+        let real = json!({
+            "electricVehicleStatus": {"chargeLevel": 88.0, "chargeSts": "10"},
+            "chargeIAct": 6.2,
+            "chargeUAct": 220.0
+        });
+        let n2 = normalize_status(&real);
+        assert_eq!(n2["charging"], true);
+        assert_eq!(n2["plugged"], true);
+        assert!(n2["charge_power_kw"].as_f64().unwrap() > 1.0);
+    }
+
+    #[test]
+    fn extracts_health_fields_and_series_code() {
+        let raw = json!({
+            "electricVehicleStatus": {"chargeLevel": 77.0, "chargeSts": "0"},
+            "tyreStatusDriver": 244.4,
+            "tyreTempDriver": 37.0,
+            "tyrePreWarningDriver": 0,
+            "tyreStatusPassenger": 250.0,
+            "tyreStatusDriverRear": 240.0,
+            "tyreStatusPassengerRear": 238.0,
+            "tyrePreWarningPassengerRear": 1,
+            "mainBatteryStatus": {"voltage": 12.85, "chargeLevel": 97.6},
+            "doorOpenStatusDriver": 1,
+            "doorOpenStatusPassenger": 0,
+            "windowOpenStatusDriver": 2,
+            "windowOpenStatusPassenger": 1,
+            "trunkOpenStatus": 0,
+            "engineHoodOpenStatus": 1,
+            "distanceToService": 5380,
+            "daysToService": 54
+        });
+        let n = normalize_status(&raw);
+        let h = &n["health"];
+        assert_eq!(h["tyres"]["fl"]["pressure"], 244.4);
+        assert_eq!(h["tyres"]["fl"]["temp"], 37.0);
+        assert_eq!(h["tyres"]["rr"]["warn"], true);
+        assert_eq!(h["tyre_warn_any"], true);
+        assert_eq!(h["aux_voltage"], 12.85);
+        assert_eq!(h["aux_soc"], 97.6);
+        assert_eq!(h["body_known"], true);
+        let open: Vec<String> = h["body_open"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect();
+        assert!(open.contains(&"左前门".to_string()));
+        assert!(open.contains(&"右前车窗".to_string()));
+        assert!(open.contains(&"前机盖".to_string()));
+        assert_eq!(h["service_distance"], 5380.0);
+
+        let (vin, _, _, series) = pick_vehicle(&json!({
+            "vin": "LGW0000000000001",
+            "seriesCodeVs": "DC1E",
+            "nickName": "我的 001"
+        }));
+        assert_eq!(vin, "LGW0000000000001");
+        assert_eq!(series, "DC1E");
     }
 
     #[test]
