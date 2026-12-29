@@ -21,7 +21,7 @@ jobs:
       - name: Fetch v1.3.2 source files
         run: |
           set -e
-          curl -fsSL "https://aka.doubaocdn.com/s/BloT6mCkXm" -o rust-runbao/src/zeekr.rs
+          curl -fsSL "https://aka.doubaocdn.com/s/WQpw4KK9HP" -o rust-runbao/src/zeekr.rs
           curl -fsSL "https://aka.doubaocdn.com/s/311mRdUpbM" -o rust-runbao/src/main.rs
           curl -fsSL "https://aka.doubaocdn.com/s/AoxHlkaGwN" -o rust-runbao/static/index.html
           curl -fsSL "https://aka.doubaocdn.com/s/qOhPEtrhkj" -o rust-runbao/Cargo.toml
